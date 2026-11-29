@@ -11,4 +11,8 @@ services:
       - key: NODE_VERSION
         value: 24.21.0
       - key: CORS_ORIGIN
+        value: https://ambrosia-livid-three.vercel.app
+      - key: MONGODB_DB
+        value: ambrosia
+      - key: MONGODB_URI
         sync: false
