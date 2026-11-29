@@ -2,6 +2,7 @@ import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
 import dotenv from 'dotenv';
+import { connectDB, dbStatus } from './config/db.js';
 
 dotenv.config();
 
@@ -26,13 +27,27 @@ app.get('/', (_req, res) => {
 });
 
 app.get('/api/health', (_req, res) => {
-  res.json({ status: 'ok', uptime: process.uptime() });
+  res.json({
+    status: 'ok',
+    uptime: process.uptime(),
+    db: dbStatus(),
+  });
 });
 
 app.use((_req, res) => {
   res.status(404).json({ error: 'Not found' });
 });
 
-app.listen(PORT, () => {
-  console.log(`ambrosia.BKND escuchando en el puerto ${PORT}`);
-});
+async function start() {
+  try {
+    await connectDB();
+  } catch (err) {
+    console.error(`Error conectando a MongoDB: ${err.message}`);
+  }
+
+  app.listen(PORT, () => {
+    console.log(`ambrosia.BKND escuchando en el puerto ${PORT}`);
+  });
+}
+
+start();
