@@ -1,0 +1,14 @@
+services:
+  - type: web
+    name: ambrosia-bknd
+    runtime: node
+    plan: free
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: NODE_VERSION
+        value: 24.21.0
+      - key: CORS_ORIGIN
+        sync: false
