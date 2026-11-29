@@ -16,3 +16,7 @@ services:
         value: ambrosia
       - key: MONGODB_URI
         sync: false
+      - key: WHATSAPP_NUMBER
+        value: "573001234567"
+      - key: DELIVERY_FEE
+        value: "5000"
