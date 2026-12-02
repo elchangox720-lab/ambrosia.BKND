@@ -39,10 +39,6 @@ export const authenticate = asyncHandler(async (req, _res, next) => {
     throw new HttpError(401, 'El usuario no está autorizado');
   }
 
-  if (user.role !== 'admin') {
-    throw new HttpError(403, 'No tienes permisos de administrador');
-  }
-
   req.user = user;
   next();
 });

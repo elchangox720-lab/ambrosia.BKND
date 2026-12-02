@@ -26,8 +26,20 @@ const userSchema = new mongoose.Schema(
     },
     role: {
       type: String,
-      enum: ['admin'],
-      default: 'admin',
+      enum: ['admin', 'customer'],
+      default: 'customer',
+    },
+    phone: {
+      type: String,
+      default: '',
+      trim: true,
+      maxlength: 40,
+    },
+    address: {
+      type: String,
+      default: '',
+      trim: true,
+      maxlength: 200,
     },
     active: {
       type: Boolean,
