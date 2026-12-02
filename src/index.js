@@ -1,14 +1,15 @@
+import 'dotenv/config';
 import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
-import dotenv from 'dotenv';
 import { connectDB, dbStatus } from './config/db.js';
 import { seedDatabase } from './data/seed.js';
+import { ensureAdmin } from './services/admin.service.js';
+import authRouter from './routes/auth.routes.js';
 import productsRouter from './routes/products.routes.js';
 import ordersRouter from './routes/orders.routes.js';
 import testimonialsRouter from './routes/testimonials.routes.js';
-
-dotenv.config();
+import { errorHandler, notFound } from './middleware/error.js';
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -18,13 +19,15 @@ const allowedOrigins = (process.env.CORS_ORIGIN || '')
   .map((origin) => origin.trim())
   .filter(Boolean);
 
-app.use(helmet());
+app.disable('x-powered-by');
+app.set('trust proxy', 1);
+app.use(helmet({ crossOriginResourcePolicy: false }));
 app.use(
   cors({
     origin: allowedOrigins.length > 0 ? allowedOrigins : true,
   })
 );
-app.use(express.json({ limit: '200kb' }));
+app.use(express.json({ limit: '8mb' }));
 
 app.get('/', (_req, res) => {
   res.json({ name: 'ambrosia.BKND', message: 'API Ambrosia funcionando' });
@@ -42,27 +45,29 @@ app.get('/api/config', (_req, res) => {
   });
 });
 
+app.use('/api/auth', authRouter);
 app.use('/api/products', productsRouter);
 app.use('/api/orders', ordersRouter);
 app.use('/api/testimonials', testimonialsRouter);
 
-app.use((_req, res) => {
-  res.status(404).json({ error: 'Not found' });
-});
-
-app.use((err, _req, res, _next) => {
-  console.error(err);
-  res.status(500).json({ error: 'Error interno del servidor' });
-});
+app.use(notFound);
+app.use(errorHandler);
 
 async function start() {
   try {
+    if (!process.env.JWT_SECRET) {
+      throw new Error('JWT_SECRET no está definida en las variables de entorno');
+    }
+
     const connection = await connectDB();
+
     if (connection) {
+      await ensureAdmin();
       await seedDatabase();
     }
   } catch (err) {
-    console.error(`Error conectando a MongoDB: ${err.message}`);
+    console.error(`Error iniciando la aplicación: ${err.message}`);
+    process.exit(1);
   }
 
   app.listen(PORT, () => {
