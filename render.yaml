@@ -17,7 +17,7 @@ services:
       - key: MONGODB_URI
         sync: false
       - key: WHATSAPP_NUMBER
-        value: "573001234567"
+        value: "573222326038"
       - key: DELIVERY_FEE
         value: "5000"
       - key: JWT_SECRET
