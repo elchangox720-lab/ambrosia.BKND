@@ -6,6 +6,7 @@ import { createReceiptForOrder } from '../services/receipt.service.js';
 import {
   WhatsAppError,
   buildOrderMessage,
+  isWhatsAppConfigured,
   sendWhatsAppOrder
 } from '../services/whatsapp.service.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
@@ -102,6 +103,20 @@ router.post(
     order.receiptNumber = receipt.number;
     order.whatsappMessage = buildOrderMessage(order);
     await order.save();
+
+    if (!isWhatsAppConfigured()) {
+      return res.status(201).json({
+        ok: true,
+        id: order._id,
+        subtotal,
+        deliveryFee,
+        total,
+        whatsappSent: false,
+        whatsappMode: 'redirect',
+        whatsappMessage: order.whatsappMessage,
+        receipt: receipt.toJSON()
+      });
+    }
 
     try {
       const sent = await sendWhatsAppOrder(order);
