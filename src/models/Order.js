@@ -6,6 +6,7 @@ const orderItemSchema = new mongoose.Schema(
     name: { type: String, required: true },
     price: { type: Number, required: true, min: 0 },
     qty: { type: Number, required: true, min: 1 },
+    notes: { type: String, default: '', trim: true }
   },
   { _id: false }
 );
@@ -22,7 +23,7 @@ const orderSchema = new mongoose.Schema(
     deliveryFee: { type: Number, default: 0, min: 0 },
     total: { type: Number, required: true, min: 0 },
     status: { type: String, default: 'nuevo' },
-    whatsappMessage: { type: String, default: '' },
+    whatsappMessage: { type: String, default: '' }
   },
   { timestamps: true }
 );

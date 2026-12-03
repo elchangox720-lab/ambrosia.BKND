@@ -17,7 +17,17 @@ services:
       - key: MONGODB_URI
         sync: false
       - key: WHATSAPP_NUMBER
-        value: "573222326038"
+        value: "573187626046"
+      - key: WHATSAPP_TOKEN
+        sync: false
+      - key: WHATSAPP_PHONE_NUMBER_ID
+        sync: false
+      - key: WHATSAPP_API_VERSION
+        value: "v23.0"
+      - key: WHATSAPP_TEMPLATE_NAME
+        sync: false
+      - key: WHATSAPP_TEMPLATE_LANGUAGE
+        value: "es_CO"
       - key: DELIVERY_FEE
         value: "5000"
       - key: JWT_SECRET
