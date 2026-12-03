@@ -17,19 +17,31 @@ services:
       - key: MONGODB_URI
         sync: false
       - key: WHATSAPP_NUMBER
-        value: "573187626046"
+        value: '573187626046'
       - key: WHATSAPP_TOKEN
         sync: false
       - key: WHATSAPP_PHONE_NUMBER_ID
         sync: false
       - key: WHATSAPP_API_VERSION
-        value: "v23.0"
+        value: 'v23.0'
       - key: WHATSAPP_TEMPLATE_NAME
         sync: false
       - key: WHATSAPP_TEMPLATE_LANGUAGE
-        value: "es_CO"
+        value: 'es_CO'
       - key: DELIVERY_FEE
-        value: "5000"
+        value: '5000'
+      - key: BUSINESS_NAME
+        value: Ambrosia Club Coffee
+      - key: BUSINESS_NIT
+        value: '901.234.567-8'
+      - key: BUSINESS_ADDRESS
+        value: Calle 123 #45-67, Bogotá, Colombia
+      - key: BUSINESS_PHONE
+        value: '+57 318 762 6046'
+      - key: BUSINESS_EMAIL
+        value: hola@ambrosia.com
+      - key: BUSINESS_WEBSITE
+        value: ambrosia-livid-three.vercel.app
       - key: JWT_SECRET
         sync: false
       - key: JWT_EXPIRES_IN

@@ -8,6 +8,7 @@ import { ensureAdmin } from './services/admin.service.js';
 import authRouter from './routes/auth.routes.js';
 import productsRouter from './routes/products.routes.js';
 import ordersRouter from './routes/orders.routes.js';
+import receiptsRouter from './routes/receipts.routes.js';
 import testimonialsRouter from './routes/testimonials.routes.js';
 import { errorHandler, notFound } from './middleware/error.js';
 
@@ -24,7 +25,7 @@ app.set('trust proxy', 1);
 app.use(helmet({ crossOriginResourcePolicy: false }));
 app.use(
   cors({
-    origin: allowedOrigins.length > 0 ? allowedOrigins : true,
+    origin: allowedOrigins.length > 0 ? allowedOrigins : true
   })
 );
 app.use(express.json({ limit: '8mb' }));
@@ -41,13 +42,14 @@ app.get('/api/config', (_req, res) => {
   res.json({
     restaurant: 'Ambrosia',
     whatsappNumber: process.env.WHATSAPP_NUMBER || '',
-    deliveryFee: Number(process.env.DELIVERY_FEE || 5000),
+    deliveryFee: Number(process.env.DELIVERY_FEE || 5000)
   });
 });
 
 app.use('/api/auth', authRouter);
 app.use('/api/products', productsRouter);
 app.use('/api/orders', ordersRouter);
+app.use('/api/receipts', receiptsRouter);
 app.use('/api/testimonials', testimonialsRouter);
 
 app.use(notFound);

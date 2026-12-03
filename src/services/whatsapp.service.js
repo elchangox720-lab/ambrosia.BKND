@@ -56,9 +56,13 @@ export function buildOrderMessage(order) {
   lines.push('');
   lines.push(`*Cliente:* ${order.customerName}`);
   if (order.phone) lines.push(`*Teléfono:* ${order.phone}`);
+  if (order.receiptNumber) lines.push(`*Recibo:* ${order.receiptNumber}`);
   lines.push(`*Entrega:* ${deliveryLabel(order)}`);
   if (order.deliveryType === 'domicilio') {
     lines.push(`*Dirección:* ${order.address}`);
+  }
+  if (order.paymentMethod) {
+    lines.push(`*Forma de pago:* ${order.paymentMethod}`);
   }
   lines.push('');
   lines.push('*Productos:*');

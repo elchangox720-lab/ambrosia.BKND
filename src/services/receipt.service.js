@@ -1,0 +1,83 @@
+import crypto from 'node:crypto';
+import Counter from '../models/Counter.js';
+import Receipt from '../models/Receipt.js';
+
+function getBusinessSnapshot() {
+  return {
+    name: process.env.BUSINESS_NAME || 'Ambrosia Club Coffee',
+    nit: process.env.BUSINESS_NIT || '901.234.567-8',
+    address: process.env.BUSINESS_ADDRESS || 'Calle 123 #45-67, Bogotá, Colombia',
+    phone: process.env.BUSINESS_PHONE || '+57 318 762 6046',
+    email: process.env.BUSINESS_EMAIL || 'hola@ambrosia.com',
+    website: process.env.BUSINESS_WEBSITE || 'ambrosia-livid-three.vercel.app'
+  };
+}
+
+async function nextReceiptNumber() {
+  const year = new Date().getFullYear();
+  const counter = await Counter.findByIdAndUpdate(
+    `receipt-${year}`,
+    { $inc: { seq: 1 } },
+    { returnDocument: 'after', upsert: true, setDefaultsOnInsert: true }
+  );
+
+  return `AMB-${year}-${String(counter?.seq || 1).padStart(6, '0')}`;
+}
+
+function normalizeMoney(value) {
+  return Math.max(0, Math.round(Number(value) || 0));
+}
+
+export async function createReceiptForOrder(order, options = {}) {
+  const number = await nextReceiptNumber();
+  const accessToken = crypto.randomBytes(24).toString('hex');
+  const items = (order.items || []).map((item) => {
+    const unitPrice = normalizeMoney(item.price);
+    const qty = Math.max(1, Math.min(99, parseInt(item.qty, 10) || 1));
+
+    return {
+      productId: String(item.productId || ''),
+      name: String(item.name || 'Producto').slice(0, 120),
+      description: String(item.description || '').slice(0, 500),
+      qty,
+      unitPrice,
+      subtotal: unitPrice * qty,
+      notes: String(item.notes || '')
+        .trim()
+        .slice(0, 300)
+    };
+  });
+  const total = normalizeMoney(order.total);
+
+  return Receipt.create({
+    number,
+    accessToken,
+    orderId: order._id,
+    customerId: options.customerId || order.customerId || null,
+    business: getBusinessSnapshot(),
+    customer: {
+      name: String(order.customerName || 'Cliente').slice(0, 120),
+      identification:
+        String(options.identification || order.identification || '')
+          .trim()
+          .slice(0, 40) || 'No registrada',
+      phone: String(order.phone || '').slice(0, 40),
+      address: String(order.address || '').slice(0, 200)
+    },
+    deliveryType: order.deliveryType,
+    notes: String(order.notes || '').slice(0, 500),
+    items,
+    subtotal: normalizeMoney(order.subtotal),
+    discount: normalizeMoney(options.discount),
+    deliveryFee: normalizeMoney(order.deliveryFee),
+    additionalFees: normalizeMoney(options.additionalFees),
+    total,
+    payment: {
+      method: String(options.paymentMethod || order.paymentMethod || 'Efectivo').slice(0, 40),
+      status: 'PENDIENTE',
+      amountReceived: 0,
+      balanceDue: total
+    },
+    issuedAt: new Date()
+  });
+}

@@ -4,6 +4,7 @@ const orderItemSchema = new mongoose.Schema(
   {
     productId: { type: String, required: true },
     name: { type: String, required: true },
+    description: { type: String, default: '', trim: true },
     price: { type: Number, required: true, min: 0 },
     qty: { type: Number, required: true, min: 1 },
     notes: { type: String, default: '', trim: true }
@@ -13,7 +14,9 @@ const orderItemSchema = new mongoose.Schema(
 
 const orderSchema = new mongoose.Schema(
   {
+    customerId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null, index: true },
     customerName: { type: String, required: true, trim: true },
+    identification: { type: String, default: '', trim: true, maxlength: 40 },
     phone: { type: String, default: '', trim: true },
     address: { type: String, default: '', trim: true },
     deliveryType: { type: String, enum: ['domicilio', 'recoger'], required: true },
@@ -22,6 +25,14 @@ const orderSchema = new mongoose.Schema(
     subtotal: { type: Number, required: true, min: 0 },
     deliveryFee: { type: Number, default: 0, min: 0 },
     total: { type: Number, required: true, min: 0 },
+    paymentMethod: { type: String, default: 'Efectivo', trim: true },
+    paymentStatus: {
+      type: String,
+      enum: ['PAGADO', 'PENDIENTE', 'CANCELADO'],
+      default: 'PENDIENTE'
+    },
+    receiptId: { type: mongoose.Schema.Types.ObjectId, ref: 'Receipt', default: null },
+    receiptNumber: { type: String, default: '', trim: true },
     status: { type: String, default: 'nuevo' },
     whatsappMessage: { type: String, default: '' }
   },

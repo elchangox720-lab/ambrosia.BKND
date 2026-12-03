@@ -13,34 +13,61 @@ function getJwtSecret() {
   return secret;
 }
 
-export const authenticate = asyncHandler(async (req, _res, next) => {
+function readBearerToken(req) {
   const header = req.headers.authorization || '';
   const [scheme, token] = header.split(' ');
+  return scheme === 'Bearer' && token ? token : '';
+}
 
-  if (scheme !== 'Bearer' || !token) {
+async function findUserFromToken(token) {
+  const payload = jwt.verify(token, getJwtSecret());
+
+  if (!payload || typeof payload !== 'object' || !payload.sub) {
+    return null;
+  }
+
+  const user = await User.findById(payload.sub);
+  return user && user.active ? user : null;
+}
+
+export const authenticate = asyncHandler(async (req, _res, next) => {
+  const token = readBearerToken(req);
+
+  if (!token) {
     throw new HttpError(401, 'Inicia sesión para continuar');
   }
 
-  let payload;
+  let user;
 
   try {
-    payload = jwt.verify(token, getJwtSecret());
+    user = await findUserFromToken(token);
   } catch {
     throw new HttpError(401, 'La sesión expiró o no es válida');
   }
 
-  if (!payload || typeof payload !== 'object' || !payload.sub) {
-    throw new HttpError(401, 'La sesión no es válida');
-  }
-
-  const user = await User.findById(payload.sub);
-
-  if (!user || !user.active) {
+  if (!user) {
     throw new HttpError(401, 'El usuario no está autorizado');
   }
 
   req.user = user;
   next();
+});
+
+export const optionalAuth = asyncHandler(async (req, _res, next) => {
+  const token = readBearerToken(req);
+
+  if (!token) {
+    return next();
+  }
+
+  try {
+    const user = await findUserFromToken(token);
+    if (user) req.user = user;
+  } catch {
+    // Un pedido público puede continuar como invitado.
+  }
+
+  return next();
 });
 
 export function requireAdmin(req, _res, next) {
