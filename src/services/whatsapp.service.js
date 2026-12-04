@@ -40,6 +40,21 @@ function deliveryLabel(order) {
   return order.deliveryType === 'domicilio' ? 'Domicilio' : 'Recoger en el establecimiento';
 }
 
+function customizationSummary(item) {
+  return (Array.isArray(item.customizations) ? item.customizations : [])
+    .map((customization) => {
+      const label = String(customization.name || '').trim();
+      if (!label) return '';
+      const group = String(customization.groupName || '').trim();
+      const extra = Number(customization.price) > 0
+        ? ` (+ ${formatCOP(customization.price)})`
+        : '';
+      return `${group ? `${group}: ` : ''}${label}${extra}`;
+    })
+    .filter(Boolean)
+    .join(' · ');
+}
+
 function sanitizeTemplateParam(value) {
   const text = String(value ?? '')
     .replace(/[\r\n\t]+/g, ' ')
@@ -69,6 +84,8 @@ export function buildOrderMessage(order) {
 
   for (const item of order.items || []) {
     lines.push(`• ${item.qty} x ${item.name} — ${formatCOP(item.price * item.qty)}`);
+    const customizations = customizationSummary(item);
+    if (customizations) lines.push(`   ${customizations}`);
     if (item.notes) lines.push(`   Nota: ${item.notes}`);
   }
 
@@ -92,12 +109,16 @@ export function buildOrderMessage(order) {
 
 export function buildOrderTemplateParams(order) {
   const products = (order.items || [])
-    .map(
-      (item) =>
-        `${item.qty} x ${item.name}${item.notes ? ` (nota: ${item.notes})` : ''} (${formatCOP(
-          item.price * item.qty
-        )})`
-    )
+    .map((item) => {
+      const customizations = customizationSummary(item);
+      const details = [customizations, item.notes ? `nota: ${item.notes}` : '']
+        .filter(Boolean)
+        .join('; ');
+
+      return `${item.qty} x ${item.name}${details ? ` [${details}]` : ''} (${formatCOP(
+        item.price * item.qty
+      )})`;
+    })
     .join(' | ');
 
   return [

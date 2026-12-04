@@ -45,6 +45,85 @@ function validateImage(image) {
   return { ok: true };
 }
 
+function uniqueId(value, fallback, used) {
+  const base = slugify(value) || fallback;
+  let id = String(value || '').trim().slice(0, 80) || base;
+  let suffix = 2;
+
+  while (used.has(id)) {
+    id = `${base}-${suffix}`;
+    suffix += 1;
+  }
+
+  used.add(id);
+  return id;
+}
+
+function normalizeCustomizationGroups(value) {
+  if (value === undefined) return undefined;
+
+  if (!Array.isArray(value)) {
+    throw new HttpError(422, 'Revisa la personalización del producto', {
+      customizationGroups: 'La personalización debe ser una lista'
+    });
+  }
+
+  const groups = [];
+  const groupIds = new Set();
+
+  for (const rawGroup of value.slice(0, 12)) {
+    if (!rawGroup || typeof rawGroup !== 'object') continue;
+
+    const name = String(rawGroup.name || '').trim().slice(0, 80);
+    if (!name) continue;
+
+    const optionIds = new Set();
+    const options = [];
+
+    for (const rawOption of Array.isArray(rawGroup.options) ? rawGroup.options : []) {
+      if (!rawOption || typeof rawOption !== 'object') continue;
+
+      const optionName = String(rawOption.name || '').trim().slice(0, 80);
+      if (!optionName) continue;
+
+      const price = Number(rawOption.price);
+      if (!Number.isFinite(price) || price < 0) {
+        throw new HttpError(422, 'Revisa la personalización del producto', {
+          customizationGroups: `El precio de "${optionName}" no es válido`
+        });
+      }
+
+      const id = uniqueId(rawOption.id, 'opcion', optionIds);
+      options.push({
+        id,
+        name: optionName,
+        price: Math.round(price),
+        available: rawOption.available !== false
+      });
+
+      if (options.length >= 40) break;
+    }
+
+    if (options.length === 0) continue;
+
+    const type = rawGroup.type === 'single' ? 'single' : 'multiple';
+    let maxSelections = Math.max(0, Math.floor(Number(rawGroup.maxSelections) || 0));
+    if (type === 'single') maxSelections = 1;
+    if (maxSelections > 30) maxSelections = 30;
+
+    groups.push({
+      id: uniqueId(rawGroup.id, 'grupo', groupIds),
+      name,
+      type,
+      required: Boolean(rawGroup.required),
+      maxSelections,
+      options
+    });
+  }
+
+  return groups;
+}
+
 function parseProduct(body, { partial = false } = {}) {
   const errors = {};
   const data = {};
@@ -154,6 +233,10 @@ function parseProduct(body, { partial = false } = {}) {
 
   if (!partial || Object.hasOwn(body, 'offer')) {
     data.offer = Boolean(body.offer);
+  }
+
+  if (!partial || Object.hasOwn(body, 'customizationGroups')) {
+    data.customizationGroups = normalizeCustomizationGroups(body.customizationGroups) || [];
   }
 
   if (!partial || Object.hasOwn(body, 'rating')) {

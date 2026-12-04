@@ -16,6 +16,21 @@ const router = Router();
 const DELIVERY_FEE = Number(process.env.DELIVERY_FEE || 5000);
 const PAYMENT_METHODS = ['Efectivo', 'Nequi', 'Daviplata', 'Transferencia', 'Tarjeta'];
 
+function cleanCustomizations(value) {
+  if (!Array.isArray(value)) return [];
+
+  return value
+    .slice(0, 30)
+    .map((customization) => ({
+      groupId: String(customization?.groupId || '').slice(0, 80),
+      groupName: String(customization?.groupName || '').trim().slice(0, 80),
+      optionId: String(customization?.optionId || '').slice(0, 80),
+      name: String(customization?.name || '').trim().slice(0, 120),
+      price: Math.max(0, Math.round(Number(customization?.price) || 0))
+    }))
+    .filter((customization) => customization.name);
+}
+
 router.post(
   '/',
   optionalAuth,
@@ -49,7 +64,8 @@ router.post(
         qty: Math.max(1, Math.min(99, parseInt(item.qty, 10) || 1)),
         notes: String(item.notes || '')
           .trim()
-          .slice(0, 300)
+          .slice(0, 300),
+        customizations: cleanCustomizations(item.customizations)
       }))
       .filter((item) => item.name && item.price > 0);
 

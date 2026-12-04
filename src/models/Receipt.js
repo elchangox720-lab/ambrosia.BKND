@@ -1,5 +1,16 @@
 import mongoose from 'mongoose';
 
+const receiptCustomizationSchema = new mongoose.Schema(
+  {
+    groupId: { type: String, default: '' },
+    groupName: { type: String, default: '' },
+    optionId: { type: String, default: '' },
+    name: { type: String, required: true },
+    price: { type: Number, default: 0, min: 0 }
+  },
+  { _id: false }
+);
+
 const receiptItemSchema = new mongoose.Schema(
   {
     productId: { type: String, default: '' },
@@ -8,7 +19,8 @@ const receiptItemSchema = new mongoose.Schema(
     qty: { type: Number, required: true, min: 1 },
     unitPrice: { type: Number, required: true, min: 0 },
     subtotal: { type: Number, required: true, min: 0 },
-    notes: { type: String, default: '' }
+    notes: { type: String, default: '' },
+    customizations: { type: [receiptCustomizationSchema], default: [] }
   },
   { _id: false }
 );

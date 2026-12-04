@@ -1,5 +1,16 @@
 import mongoose from 'mongoose';
 
+const itemCustomizationSchema = new mongoose.Schema(
+  {
+    groupId: { type: String, default: '', trim: true },
+    groupName: { type: String, default: '', trim: true },
+    optionId: { type: String, default: '', trim: true },
+    name: { type: String, required: true, trim: true },
+    price: { type: Number, default: 0, min: 0 }
+  },
+  { _id: false }
+);
+
 const orderItemSchema = new mongoose.Schema(
   {
     productId: { type: String, required: true },
@@ -7,7 +18,8 @@ const orderItemSchema = new mongoose.Schema(
     description: { type: String, default: '', trim: true },
     price: { type: Number, required: true, min: 0 },
     qty: { type: Number, required: true, min: 1 },
-    notes: { type: String, default: '', trim: true }
+    notes: { type: String, default: '', trim: true },
+    customizations: { type: [itemCustomizationSchema], default: [] }
   },
   { _id: false }
 );

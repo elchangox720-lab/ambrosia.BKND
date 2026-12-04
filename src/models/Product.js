@@ -1,5 +1,27 @@
 import mongoose from 'mongoose';
 
+const customizationOptionSchema = new mongoose.Schema(
+  {
+    id: { type: String, required: true, trim: true },
+    name: { type: String, required: true, trim: true },
+    price: { type: Number, default: 0, min: 0 },
+    available: { type: Boolean, default: true }
+  },
+  { _id: false }
+);
+
+const customizationGroupSchema = new mongoose.Schema(
+  {
+    id: { type: String, required: true, trim: true },
+    name: { type: String, required: true, trim: true },
+    type: { type: String, enum: ['single', 'multiple'], default: 'multiple' },
+    required: { type: Boolean, default: false },
+    maxSelections: { type: Number, default: 0, min: 0, max: 30 },
+    options: { type: [customizationOptionSchema], default: [] }
+  },
+  { _id: false }
+);
+
 const productSchema = new mongoose.Schema(
   {
     name: { type: String, required: true, trim: true },
@@ -18,6 +40,7 @@ const productSchema = new mongoose.Schema(
     offer: { type: Boolean, default: false },
     promoTag: { type: String, default: '' },
     rating: { type: Number, default: 5, min: 0, max: 5 },
+    customizationGroups: { type: [customizationGroupSchema], default: [] }
   },
   { timestamps: true }
 );

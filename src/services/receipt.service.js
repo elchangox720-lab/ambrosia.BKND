@@ -44,7 +44,17 @@ export async function createReceiptForOrder(order, options = {}) {
       subtotal: unitPrice * qty,
       notes: String(item.notes || '')
         .trim()
-        .slice(0, 300)
+        .slice(0, 300),
+      customizations: (Array.isArray(item.customizations) ? item.customizations : [])
+        .slice(0, 30)
+        .map((customization) => ({
+          groupId: String(customization?.groupId || '').slice(0, 80),
+          groupName: String(customization?.groupName || '').trim().slice(0, 80),
+          optionId: String(customization?.optionId || '').slice(0, 80),
+          name: String(customization?.name || '').trim().slice(0, 120),
+          price: normalizeMoney(customization?.price)
+        }))
+        .filter((customization) => customization.name)
     };
   });
   const total = normalizeMoney(order.total);
