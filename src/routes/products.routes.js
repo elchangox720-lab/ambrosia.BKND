@@ -20,6 +20,21 @@ const CATEGORIES = [
   'combos',
   'bebidas',
 ];
+const ALLERGENS = [
+  'gluten',
+  'lacteos',
+  'huevo',
+  'soya',
+  'mani',
+  'frutos_secos',
+  'pescado',
+  'mariscos',
+  'ajonjoli',
+  'mostaza',
+  'sulfitos',
+  'apio',
+];
+const DIETARY = ['vegetariano', 'vegano', 'sin_gluten', 'sin_lacteos', 'picante', 'sin_azucar'];
 const MAX_IMAGE_BYTES = 4 * 1024 * 1024;
 const IMAGE_PATTERN = /^data:image\/(jpeg|jpg|png|webp);base64,([a-z0-9+/=\r\n]+)$/i;
 
@@ -126,6 +141,21 @@ function normalizeCustomizationGroups(value) {
   }
 
   return groups;
+}
+
+function normalizeAttributeList(value, allowed, label) {
+  if (value === undefined) return undefined;
+
+  if (!Array.isArray(value)) {
+    throw new HttpError(422, 'Revisa los campos marcados', {
+      [label]: 'Debe ser una lista'
+    });
+  }
+
+  return [...new Set(value.map((item) => String(item).trim()).filter((item) => allowed.includes(item)))].slice(
+    0,
+    allowed.length
+  );
 }
 
 function parseProduct(body, { partial = false } = {}) {
@@ -241,6 +271,14 @@ function parseProduct(body, { partial = false } = {}) {
 
   if (!partial || Object.hasOwn(body, 'customizationGroups')) {
     data.customizationGroups = normalizeCustomizationGroups(body.customizationGroups) || [];
+  }
+
+  if (!partial || Object.hasOwn(body, 'allergens')) {
+    data.allergens = normalizeAttributeList(body.allergens, ALLERGENS, 'allergens') || [];
+  }
+
+  if (!partial || Object.hasOwn(body, 'dietary')) {
+    data.dietary = normalizeAttributeList(body.dietary, DIETARY, 'dietary') || [];
   }
 
   if (!partial || Object.hasOwn(body, 'rating')) {

@@ -40,6 +40,8 @@ const productSchema = new mongoose.Schema(
     offer: { type: Boolean, default: false },
     promoTag: { type: String, default: '' },
     rating: { type: Number, default: 5, min: 0, max: 5 },
+    allergens: { type: [String], default: [] },
+    dietary: { type: [String], default: [] },
     customizationGroups: { type: [customizationGroupSchema], default: [] }
   },
   { timestamps: true }
