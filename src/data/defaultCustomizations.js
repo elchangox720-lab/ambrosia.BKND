@@ -131,7 +131,7 @@ export function hasConfiguredCustomizations(product) {
 
 export function withDefaultCustomizations(product) {
   if (!product) return product;
-  if (Object.hasOwn(product, 'customizationGroups')) return product;
+  if (hasConfiguredCustomizations(product)) return product;
 
   return {
     ...product,
