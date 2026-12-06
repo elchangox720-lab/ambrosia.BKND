@@ -1,6 +1,10 @@
 import { Router } from 'express';
 import mongoose from 'mongoose';
 import Product from '../models/Product.js';
+import {
+  defaultCustomizationGroups,
+  withDefaultCustomizations
+} from '../data/defaultCustomizations.js';
 import { authenticate, requireAdmin } from '../middleware/auth.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { HttpError } from '../utils/httpError.js';
@@ -314,7 +318,10 @@ router.get(
     }
 
     const items = await Product.find(filter).sort({ featured: -1, createdAt: 1 }).lean();
-    res.json({ count: items.length, items });
+    res.json({
+      count: items.length,
+      items: items.map((item) => withDefaultCustomizations(item))
+    });
   })
 );
 
@@ -327,7 +334,7 @@ router.get(
       throw new HttpError(404, 'Producto no encontrado');
     }
 
-    res.json(item);
+    res.json(withDefaultCustomizations(item));
   })
 );
 
@@ -337,6 +344,11 @@ router.post(
   requireAdmin,
   asyncHandler(async (req, res) => {
     const data = parseProduct(req.body);
+
+    if (!data.customizationGroups?.length) {
+      data.customizationGroups = defaultCustomizationGroups(data.category);
+    }
+
     const slug = await buildUniqueSlug(data.name);
     const product = await Product.create({ ...data, slug });
 
