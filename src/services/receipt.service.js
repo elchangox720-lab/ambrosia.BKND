@@ -6,7 +6,7 @@ function getBusinessSnapshot() {
   return {
     name: process.env.BUSINESS_NAME || 'Ambrosia Club Coffee',
     nit: process.env.BUSINESS_NIT || '901.234.567-8',
-    address: process.env.BUSINESS_ADDRESS || 'Calle 123 #45-67, Bogotá, Colombia',
+    address: process.env.BUSINESS_ADDRESS || 'Manzana D Casa 28, Pasto, Nariño, Colombia',
     phone: process.env.BUSINESS_PHONE || '+57 318 762 6046',
     email: process.env.BUSINESS_EMAIL || 'hola@ambrosia.com',
     website: process.env.BUSINESS_WEBSITE || 'ambrosia-livid-three.vercel.app'
