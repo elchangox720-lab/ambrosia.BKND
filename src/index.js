@@ -7,6 +7,7 @@ import { seedDatabase } from './data/seed.js';
 import { ensureAdmin } from './services/admin.service.js';
 import authRouter from './routes/auth.routes.js';
 import productsRouter from './routes/products.routes.js';
+import extrasRouter from './routes/extras.routes.js';
 import ordersRouter from './routes/orders.routes.js';
 import receiptsRouter from './routes/receipts.routes.js';
 import testimonialsRouter from './routes/testimonials.routes.js';
@@ -48,6 +49,7 @@ app.get('/api/config', (_req, res) => {
 
 app.use('/api/auth', authRouter);
 app.use('/api/products', productsRouter);
+app.use('/api/extras', extrasRouter);
 app.use('/api/orders', ordersRouter);
 app.use('/api/receipts', receiptsRouter);
 app.use('/api/testimonials', testimonialsRouter);

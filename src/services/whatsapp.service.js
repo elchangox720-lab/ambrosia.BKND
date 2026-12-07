@@ -45,14 +45,18 @@ function customizationSummary(item) {
     .map((customization) => {
       const label = String(customization.name || '').trim();
       if (!label) return '';
+
       const group = String(customization.groupName || '').trim();
+      const isRemoval = /quitar|ingrediente/i.test(group) || /^sin\b/i.test(label);
+      const display = isRemoval ? label : `+ ${label}`;
       const extra = Number(customization.price) > 0
         ? ` (+ ${formatCOP(customization.price)})`
         : '';
-      return `${group ? `${group}: ` : ''}${label}${extra}`;
+
+      return `${display}${extra}`;
     })
     .filter(Boolean)
-    .join(' · ');
+    .join(', ');
 }
 
 function sanitizeTemplateParam(value) {

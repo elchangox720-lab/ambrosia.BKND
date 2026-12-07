@@ -5,7 +5,8 @@ const customizationOptionSchema = new mongoose.Schema(
     id: { type: String, required: true, trim: true },
     name: { type: String, required: true, trim: true },
     price: { type: Number, default: 0, min: 0 },
-    available: { type: Boolean, default: true }
+    available: { type: Boolean, default: true },
+    extraId: { type: mongoose.Schema.Types.ObjectId, ref: 'Extra', default: null }
   },
   { _id: false }
 );
@@ -42,7 +43,8 @@ const productSchema = new mongoose.Schema(
     rating: { type: Number, default: 5, min: 0, max: 5 },
     allergens: { type: [String], default: [] },
     dietary: { type: [String], default: [] },
-    customizationGroups: { type: [customizationGroupSchema], default: [] }
+    customizationGroups: { type: [customizationGroupSchema], default: [] },
+    customizationVersion: { type: Number, default: 2 }
   },
   { timestamps: true }
 );

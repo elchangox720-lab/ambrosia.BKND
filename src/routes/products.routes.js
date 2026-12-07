@@ -1,10 +1,13 @@
 import { Router } from 'express';
 import mongoose from 'mongoose';
+import Extra from '../models/Extra.js';
 import Product from '../models/Product.js';
+import { defaultCustomizationGroups } from '../data/defaultCustomizations.js';
 import {
-  defaultCustomizationGroups,
-  withDefaultCustomizations
-} from '../data/defaultCustomizations.js';
+  hydrateProductCustomizations,
+  hydrateProductsCustomizations,
+  linkCustomizationExtras
+} from '../services/customizations.service.js';
 import { authenticate, requireAdmin } from '../middleware/auth.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { HttpError } from '../utils/httpError.js';
@@ -102,8 +105,19 @@ function normalizeCustomizationGroups(value) {
     for (const rawOption of Array.isArray(rawGroup.options) ? rawGroup.options : []) {
       if (!rawOption || typeof rawOption !== 'object') continue;
 
+      const extraId =
+        rawOption.extraId && mongoose.isValidObjectId(rawOption.extraId)
+          ? String(rawOption.extraId)
+          : null;
+
+      if (rawOption.extraId && !extraId) {
+        throw new HttpError(422, 'Revisa la personalización del producto', {
+          customizationGroups: 'Uno de los extras de la biblioteca no es válido'
+        });
+      }
+
       const optionName = String(rawOption.name || '').trim().slice(0, 80);
-      if (!optionName) continue;
+      if (!optionName && !extraId) continue;
 
       const price = Number(rawOption.price);
       if (!Number.isFinite(price) || price < 0) {
@@ -112,12 +126,13 @@ function normalizeCustomizationGroups(value) {
         });
       }
 
-      const id = uniqueId(rawOption.id, 'opcion', optionIds);
+      const id = uniqueId(rawOption.id || extraId, 'opcion', optionIds);
       options.push({
         id,
-        name: optionName,
+        name: optionName || 'Extra',
         price: Math.round(price),
-        available: rawOption.available !== false
+        available: rawOption.available !== false,
+        ...(extraId ? { extraId } : {})
       });
 
       if (options.length >= 40) break;
@@ -138,6 +153,42 @@ function normalizeCustomizationGroups(value) {
       maxSelections,
       options
     });
+  }
+
+  return groups;
+}
+
+async function resolveCustomizationExtras(groups) {
+  if (!Array.isArray(groups) || groups.length === 0) return groups;
+
+  const ids = [
+    ...new Set(
+      groups
+        .flatMap((group) => group.options || [])
+        .map((option) => (option.extraId ? String(option.extraId) : ''))
+        .filter(Boolean)
+    )
+  ];
+
+  if (ids.length === 0) return groups;
+
+  const extras = await Extra.find({ _id: { $in: ids } }).lean();
+  const extrasById = new Map(extras.map((extra) => [String(extra._id), extra]));
+
+  for (const group of groups) {
+    for (const option of group.options || []) {
+      if (!option.extraId) continue;
+
+      const extra = extrasById.get(String(option.extraId));
+
+      if (!extra) {
+        throw new HttpError(422, 'El extra seleccionado ya no existe en la biblioteca');
+      }
+
+      // El nombre y el precio siempre se toman de la biblioteca central.
+      option.name = extra.name;
+      option.price = Math.max(0, Math.round(Number(extra.price) || 0));
+    }
   }
 
   return groups;
@@ -247,7 +298,7 @@ function parseProduct(body, { partial = false } = {}) {
     if (emoji.length > 8) {
       errors.emoji = 'El emoji no puede superar los 8 caracteres';
     } else {
-      data.emoji = emoji || '🍔';
+      data.emoji = emoji || '??';
     }
   }
 
@@ -356,9 +407,11 @@ router.get(
     }
 
     const items = await Product.find(filter).sort({ featured: -1, createdAt: 1 }).lean();
+    const hydrated = await hydrateProductsCustomizations(items);
+
     res.json({
-      count: items.length,
-      items: items.map((item) => withDefaultCustomizations(item))
+      count: hydrated.length,
+      items: hydrated
     });
   })
 );
@@ -372,7 +425,7 @@ router.get(
       throw new HttpError(404, 'Producto no encontrado');
     }
 
-    res.json(withDefaultCustomizations(item));
+    res.json(await hydrateProductCustomizations(item));
   })
 );
 
@@ -385,13 +438,17 @@ router.post(
 
     if (!data.customizationGroups?.length) {
       data.customizationGroups = defaultCustomizationGroups(data.category);
+      data.customizationGroups = await linkCustomizationExtras(data.customizationGroups);
     }
+
+    data.customizationGroups = await resolveCustomizationExtras(data.customizationGroups);
 
     const slug = await buildUniqueSlug(data.name);
     const product = await Product.create({ ...data, slug });
+    const hydrated = await hydrateProductCustomizations(product);
 
     res.status(201).json({
-      product,
+      product: hydrated,
       message: 'Producto creado correctamente',
     });
   })
@@ -410,6 +467,11 @@ router.put(
     }
 
     const data = parseProduct(req.body, { partial: true });
+
+    if (data.customizationGroups !== undefined) {
+      data.customizationGroups = await resolveCustomizationExtras(data.customizationGroups);
+    }
+
     const slug =
       data.name && data.name !== existing.name
         ? await buildUniqueSlug(data.name, id)
@@ -419,9 +481,10 @@ router.put(
       { ...data, ...(slug ? { slug } : {}) },
       { new: true, runValidators: true }
     );
+    const hydrated = await hydrateProductCustomizations(product);
 
     res.json({
-      product,
+      product: hydrated,
       message: 'Producto actualizado correctamente',
     });
   })

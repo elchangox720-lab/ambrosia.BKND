@@ -1,7 +1,13 @@
 import { Router } from 'express';
+import mongoose from 'mongoose';
 import Order from '../models/Order.js';
+import Product from '../models/Product.js';
 import Receipt from '../models/Receipt.js';
 import { optionalAuth } from '../middleware/auth.js';
+import {
+  hydrateProductCustomizations,
+  validateItemCustomizations
+} from '../services/customizations.service.js';
 import { createReceiptForOrder } from '../services/receipt.service.js';
 import {
   WhatsAppError,
@@ -10,25 +16,55 @@ import {
   sendWhatsAppOrder
 } from '../services/whatsapp.service.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
+import { HttpError } from '../utils/httpError.js';
 
 const router = Router();
 
 const DELIVERY_FEE = Number(process.env.DELIVERY_FEE || 5000);
 const PAYMENT_METHODS = ['Efectivo', 'Nequi', 'Daviplata', 'Transferencia', 'Tarjeta'];
 
-function cleanCustomizations(value) {
-  if (!Array.isArray(value)) return [];
+async function findProduct(productId) {
+  if (!productId) return null;
 
-  return value
-    .slice(0, 30)
-    .map((customization) => ({
-      groupId: String(customization?.groupId || '').slice(0, 80),
-      groupName: String(customization?.groupName || '').trim().slice(0, 80),
-      optionId: String(customization?.optionId || '').slice(0, 80),
-      name: String(customization?.name || '').trim().slice(0, 120),
-      price: Math.max(0, Math.round(Number(customization?.price) || 0))
-    }))
-    .filter((customization) => customization.name);
+  if (mongoose.isValidObjectId(productId)) {
+    const product = await Product.findById(productId);
+    if (product) return product;
+  }
+
+  return Product.findOne({ slug: productId });
+}
+
+async function buildValidatedItems(items) {
+  const result = [];
+
+  for (const rawItem of items.slice(0, 50)) {
+    const productId = String(rawItem?.productId || rawItem?.id || '');
+    const product = await findProduct(productId);
+
+    if (!product) {
+      throw new HttpError(400, 'Uno de los productos ya no está disponible');
+    }
+
+    const hydrated = await hydrateProductCustomizations(product);
+    const customizations = validateItemCustomizations(hydrated, rawItem?.customizations);
+    const basePrice = Math.max(0, Math.round(Number(hydrated.price) || 0));
+    const unitPrice =
+      basePrice + customizations.reduce((sum, customization) => sum + customization.price, 0);
+
+    result.push({
+      productId: String(hydrated._id || productId),
+      name: String(hydrated.name || '').slice(0, 120),
+      description: String(hydrated.description || '').slice(0, 500),
+      price: unitPrice,
+      qty: Math.max(1, Math.min(99, parseInt(rawItem?.qty, 10) || 1)),
+      notes: String(rawItem?.notes || '')
+        .trim()
+        .slice(0, 300),
+      customizations
+    });
+  }
+
+  return result;
 }
 
 router.post(
@@ -55,19 +91,9 @@ router.post(
       return res.status(400).json({ error: 'La dirección es obligatoria para domicilio' });
     }
 
-    const cleanItems = items
-      .map((item) => ({
-        productId: String(item.productId || item.id || ''),
-        name: String(item.name || '').slice(0, 120),
-        description: String(item.description || '').slice(0, 500),
-        price: Math.max(0, Number(item.price) || 0),
-        qty: Math.max(1, Math.min(99, parseInt(item.qty, 10) || 1)),
-        notes: String(item.notes || '')
-          .trim()
-          .slice(0, 300),
-        customizations: cleanCustomizations(item.customizations)
-      }))
-      .filter((item) => item.name && item.price > 0);
+    // Los precios y extras se recalculan aquí con los datos vigentes del producto.
+    // El cliente nunca puede inyectar un extra o un precio que no exista.
+    const cleanItems = await buildValidatedItems(items);
 
     if (cleanItems.length === 0) {
       return res.status(400).json({ error: 'Productos inválidos' });
