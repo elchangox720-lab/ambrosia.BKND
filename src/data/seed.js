@@ -6,7 +6,7 @@ import { defaultCustomizationGroups } from './defaultCustomizations.js';
 import { defaultExtras } from './extras.js';
 import { testimonials } from './seedData.js';
 
-const CUSTOMIZATION_VERSION = 2;
+const CUSTOMIZATION_VERSION = 3;
 
 async function seedExtras() {
   if (defaultExtras.length === 0) return;
