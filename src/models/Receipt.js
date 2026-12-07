@@ -42,7 +42,9 @@ const customerSchema = new mongoose.Schema(
     name: { type: String, required: true },
     identification: { type: String, default: 'No registrada' },
     phone: { type: String, default: '' },
-    address: { type: String, default: '' }
+    address: { type: String, default: '' },
+    neighborhood: { type: String, default: '' },
+    references: { type: String, default: '' }
   },
   { _id: false }
 );
@@ -99,6 +101,11 @@ const receiptSchema = new mongoose.Schema(
       required: true,
       immutable: true
     },
+    estimatedMin: { type: Number, default: 0, min: 0, immutable: true },
+    estimatedMax: { type: Number, default: 0, min: 0, immutable: true },
+    scheduledFor: { type: Date, default: null, immutable: true },
+    pickupCode: { type: String, default: '', immutable: true },
+    qrUrl: { type: String, default: '', immutable: true },
     notes: { type: String, default: '', immutable: true },
     items: { type: [receiptItemSchema], required: true, immutable: true },
     subtotal: { type: Number, required: true, min: 0, immutable: true },

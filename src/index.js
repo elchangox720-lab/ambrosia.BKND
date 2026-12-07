@@ -9,6 +9,7 @@ import authRouter from './routes/auth.routes.js';
 import productsRouter from './routes/products.routes.js';
 import extrasRouter from './routes/extras.routes.js';
 import ordersRouter from './routes/orders.routes.js';
+import deliveryRouter from './routes/delivery.routes.js';
 import receiptsRouter from './routes/receipts.routes.js';
 import testimonialsRouter from './routes/testimonials.routes.js';
 import { errorHandler, notFound } from './middleware/error.js';
@@ -51,6 +52,7 @@ app.use('/api/auth', authRouter);
 app.use('/api/products', productsRouter);
 app.use('/api/extras', extrasRouter);
 app.use('/api/orders', ordersRouter);
+app.use('/api/delivery', deliveryRouter);
 app.use('/api/receipts', receiptsRouter);
 app.use('/api/testimonials', testimonialsRouter);
 

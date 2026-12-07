@@ -8,6 +8,11 @@ import {
   hydrateProductCustomizations,
   validateItemCustomizations
 } from '../services/customizations.service.js';
+import {
+  buildDeliveryQuote,
+  normalizePhone,
+  sanitizeText
+} from '../services/delivery.service.js';
 import { createReceiptForOrder } from '../services/receipt.service.js';
 import {
   WhatsAppError,
@@ -20,8 +25,9 @@ import { HttpError } from '../utils/httpError.js';
 
 const router = Router();
 
-const DELIVERY_FEE = Number(process.env.DELIVERY_FEE || 5000);
 const PAYMENT_METHODS = ['Efectivo', 'Nequi', 'Daviplata', 'Transferencia', 'Tarjeta'];
+const RATE_LIMIT_WINDOW_MS = 10 * 60 * 1000;
+const RATE_LIMIT_MAX_ORDERS = 3;
 
 async function findProduct(productId) {
   if (!productId) return null;
@@ -53,13 +59,11 @@ async function buildValidatedItems(items) {
 
     result.push({
       productId: String(hydrated._id || productId),
-      name: String(hydrated.name || '').slice(0, 120),
-      description: String(hydrated.description || '').slice(0, 500),
+      name: sanitizeText(hydrated.name, 120),
+      description: sanitizeText(hydrated.description, 500),
       price: unitPrice,
       qty: Math.max(1, Math.min(99, parseInt(rawItem?.qty, 10) || 1)),
-      notes: String(rawItem?.notes || '')
-        .trim()
-        .slice(0, 300),
+      notes: sanitizeText(rawItem?.notes, 300),
       customizations
     });
   }
@@ -71,28 +75,76 @@ router.post(
   '/',
   optionalAuth,
   asyncHandler(async (req, res) => {
-    const { customerName, identification, phone, address, deliveryType, notes, items } =
-      req.body || {};
-    const requestedPaymentMethod = String(req.body?.paymentMethod || '').trim();
+    const body = req.body || {};
+    const customerName = sanitizeText(body.customerName, 120);
+    const identification = sanitizeText(body.identification, 40);
+    const address = sanitizeText(body.address, 200);
+    const references = sanitizeText(body.references, 240);
+    const notes = sanitizeText(body.notes, 500);
+    const deliveryType = String(body.deliveryType || '').trim();
+    const requestedPaymentMethod = String(body.paymentMethod || '').trim();
     const paymentMethod = PAYMENT_METHODS.includes(requestedPaymentMethod)
       ? requestedPaymentMethod
       : 'Efectivo';
+    const items = body.items;
 
-    if (!customerName || !String(customerName).trim()) {
-      return res.status(400).json({ error: 'El nombre es obligatorio' });
+    if (customerName.length < 2) {
+      return res.status(400).json({ error: 'El nombre debe tener al menos 2 caracteres' });
     }
+
     if (!Array.isArray(items) || items.length === 0) {
       return res.status(400).json({ error: 'El pedido no tiene productos' });
     }
+
     if (!['domicilio', 'recoger'].includes(deliveryType)) {
-      return res.status(400).json({ error: 'Tipo de entrega inválido' });
-    }
-    if (deliveryType === 'domicilio' && !String(address || '').trim()) {
-      return res.status(400).json({ error: 'La dirección es obligatoria para domicilio' });
+      return res.status(400).json({ error: 'Selecciona domicilio o recoger en el local' });
     }
 
-    // Los precios y extras se recalculan aquí con los datos vigentes del producto.
-    // El cliente nunca puede inyectar un extra o un precio que no exista.
+    const phoneResult = normalizePhone(body.phone);
+
+    if (!phoneResult.ok) {
+      return res.status(422).json({
+        error: 'Ingresa un celular colombiano válido de 10 dígitos',
+        details: { phone: 'El celular debe tener 10 dígitos y empezar por 3' }
+      });
+    }
+
+    if (body.privacyAccepted !== true) {
+      return res.status(422).json({
+        error: 'Debes aceptar la política de privacidad',
+        details: { privacyAccepted: 'Acepta la política de privacidad para continuar' }
+      });
+    }
+
+    if (deliveryType === 'domicilio') {
+      if (address.length < 5) {
+        return res.status(422).json({
+          error: 'La dirección es obligatoria',
+          details: { address: 'Escribe la dirección completa' }
+        });
+      }
+
+      if (references.length < 3) {
+        return res.status(422).json({
+          error: 'Las referencias son obligatorias',
+          details: { references: 'Agrega una referencia para ubicar tu dirección' }
+        });
+      }
+    }
+
+    const recentOrders = await Order.countDocuments({
+      phoneNormalized: phoneResult.local,
+      createdAt: { $gte: new Date(Date.now() - RATE_LIMIT_WINDOW_MS) }
+    });
+
+    if (recentOrders >= RATE_LIMIT_MAX_ORDERS) {
+      throw new HttpError(
+        429,
+        'Has hecho varios pedidos en poco tiempo. Espera unos minutos o escríbenos por WhatsApp.'
+      );
+    }
+
+    // Los productos, extras y precios se recalculan con los datos vigentes.
     const cleanItems = await buildValidatedItems(items);
 
     if (cleanItems.length === 0) {
@@ -100,29 +152,36 @@ router.post(
     }
 
     const subtotal = cleanItems.reduce((sum, item) => sum + item.price * item.qty, 0);
-    const deliveryFee = deliveryType === 'domicilio' ? DELIVERY_FEE : 0;
-    const total = subtotal + deliveryFee;
+    const quote = await buildDeliveryQuote({
+      deliveryType,
+      zoneId: body.zoneId,
+      subtotal,
+      scheduledFor: body.scheduledFor
+    });
 
     const order = await Order.create({
       customerId: req.user?._id || null,
-      customerName: String(customerName).trim().slice(0, 120),
-      identification: String(identification || '')
-        .trim()
-        .slice(0, 40),
-      phone: String(phone || '')
-        .trim()
-        .slice(0, 40),
-      address: String(address || '')
-        .trim()
-        .slice(0, 200),
+      customerName,
+      identification,
+      phone: phoneResult.display,
+      phoneNormalized: phoneResult.local,
+      address: deliveryType === 'domicilio' ? address : '',
+      neighborhood: quote.neighborhood,
+      zoneId: quote.zone?.id || null,
+      references: deliveryType === 'domicilio' ? references : '',
       deliveryType,
-      notes: String(notes || '')
-        .trim()
-        .slice(0, 500),
+      notes,
       items: cleanItems,
       subtotal,
-      deliveryFee,
-      total,
+      deliveryFee: quote.deliveryFee,
+      total: subtotal + quote.deliveryFee,
+      estimatedMin: quote.estimatedMin,
+      estimatedMax: quote.estimatedMax,
+      scheduledFor: quote.scheduledFor,
+      pickupCode: '',
+      qrUrl: '',
+      privacyAccepted: true,
+      privacyAcceptedAt: new Date(),
       paymentMethod,
       paymentStatus: 'PENDIENTE',
       whatsappMessage: ''
@@ -143,16 +202,32 @@ router.post(
 
     order.receiptId = receipt._id;
     order.receiptNumber = receipt.number;
+    order.pickupCode = receipt.pickupCode || '';
+    order.qrUrl = receipt.qrUrl || '';
     order.whatsappMessage = buildOrderMessage(order);
     await order.save();
+
+    const publicDelivery = {
+      deliveryType: quote.deliveryType,
+      neighborhood: quote.neighborhood,
+      deliveryFee: quote.deliveryFee,
+      freeDeliveryApplied: quote.freeDeliveryApplied,
+      estimatedMin: quote.estimatedMin,
+      estimatedMax: quote.estimatedMax,
+      estimatedLabel: quote.estimatedLabel,
+      scheduledFor: quote.scheduledFor,
+      pickupCode: order.pickupCode,
+      qrUrl: order.qrUrl
+    };
 
     if (!isWhatsAppConfigured()) {
       return res.status(201).json({
         ok: true,
         id: order._id,
         subtotal,
-        deliveryFee,
-        total,
+        deliveryFee: quote.deliveryFee,
+        total: order.total,
+        delivery: publicDelivery,
         whatsappSent: false,
         whatsappMode: 'redirect',
         whatsappMessage: order.whatsappMessage,
@@ -166,8 +241,9 @@ router.post(
         ok: true,
         id: order._id,
         subtotal,
-        deliveryFee,
-        total,
+        deliveryFee: quote.deliveryFee,
+        total: order.total,
+        delivery: publicDelivery,
         whatsappSent: true,
         whatsappMessageId: sent.id,
         whatsappMode: sent.mode,

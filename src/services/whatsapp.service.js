@@ -68,21 +68,44 @@ function sanitizeTemplateParam(value) {
   return text.slice(0, 1024) || '-';
 }
 
+function formatScheduled(value) {
+  if (!value) return '';
+  return new Intl.DateTimeFormat('es-CO', {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+    timeZone: process.env.BUSINESS_TIMEZONE || 'America/Bogota'
+  }).format(new Date(value));
+}
+
 export function buildOrderMessage(order) {
   const lines = [];
 
   lines.push('*NUEVO PEDIDO - AMBROSIA*');
   lines.push('');
+  lines.push(`*Pedido:* ${order.receiptNumber || 'Pendiente'}`);
   lines.push(`*Cliente:* ${order.customerName}`);
   if (order.phone) lines.push(`*Teléfono:* ${order.phone}`);
-  if (order.receiptNumber) lines.push(`*Recibo:* ${order.receiptNumber}`);
   lines.push(`*Entrega:* ${deliveryLabel(order)}`);
+
   if (order.deliveryType === 'domicilio') {
+    if (order.neighborhood) lines.push(`*Barrio:* ${order.neighborhood}`);
     lines.push(`*Dirección:* ${order.address}`);
+    if (order.references) lines.push(`*Referencias:* ${order.references}`);
+  } else if (order.pickupCode) {
+    lines.push(`*Código de recogida:* ${order.pickupCode}`);
+    if (order.qrUrl) lines.push(`*QR:* ${order.qrUrl}`);
   }
+
+  if (order.scheduledFor) {
+    lines.push(`*Programado para:* ${formatScheduled(order.scheduledFor)}`);
+  } else if (order.estimatedMin) {
+    lines.push(`*Tiempo estimado:* ${order.estimatedMin}-${order.estimatedMax} min`);
+  }
+
   if (order.paymentMethod) {
     lines.push(`*Forma de pago:* ${order.paymentMethod}`);
   }
+
   lines.push('');
   lines.push('*Productos:*');
 
@@ -95,8 +118,12 @@ export function buildOrderMessage(order) {
 
   lines.push('');
   lines.push(`*Subtotal:* ${formatCOP(order.subtotal)}`);
-  if (Number(order.deliveryFee) > 0) {
-    lines.push(`*Domicilio:* ${formatCOP(order.deliveryFee)}`);
+  if (order.deliveryType === 'domicilio') {
+    lines.push(
+      Number(order.deliveryFee) > 0
+        ? `*Domicilio:* ${formatCOP(order.deliveryFee)}`
+        : '*Domicilio:* Gratis'
+    );
   }
   lines.push(`*TOTAL:* ${formatCOP(order.total)}`);
 

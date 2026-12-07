@@ -2,14 +2,28 @@ import crypto from 'node:crypto';
 import Counter from '../models/Counter.js';
 import Receipt from '../models/Receipt.js';
 
+export function getPublicSiteUrl() {
+  const raw =
+    process.env.PUBLIC_SITE_URL ||
+    process.env.BUSINESS_WEBSITE ||
+    'https://ambrosia-livid-three.vercel.app';
+  const withProtocol = /^https?:\/\//i.test(raw) ? raw : `https://${raw}`;
+
+  return withProtocol.replace(/\/+$/, '');
+}
+
+export function buildReceiptUrl(accessToken) {
+  return `${getPublicSiteUrl()}/recibo/${accessToken}`;
+}
+
 function getBusinessSnapshot() {
   return {
     name: process.env.BUSINESS_NAME || 'Ambrosia Club Coffee',
     nit: process.env.BUSINESS_NIT || '901.234.567-8',
     address: process.env.BUSINESS_ADDRESS || 'Manzana D Casa 28, Pasto, Nariño, Colombia',
-    phone: process.env.BUSINESS_PHONE || '+57 318 762 6046',
+    phone: process.env.BUSINESS_PHONE || '+57 322 232 6038',
     email: process.env.BUSINESS_EMAIL || 'hola@ambrosia.com',
-    website: process.env.BUSINESS_WEBSITE || 'ambrosia-livid-three.vercel.app'
+    website: getPublicSiteUrl().replace(/^https?:\/\//, '')
   };
 }
 
@@ -31,6 +45,8 @@ function normalizeMoney(value) {
 export async function createReceiptForOrder(order, options = {}) {
   const number = await nextReceiptNumber();
   const accessToken = crypto.randomBytes(24).toString('hex');
+  const pickupCode = order.deliveryType === 'recoger' ? number : String(order.pickupCode || '');
+  const qrUrl = buildReceiptUrl(accessToken);
   const items = (order.items || []).map((item) => {
     const unitPrice = normalizeMoney(item.price);
     const qty = Math.max(1, Math.min(99, parseInt(item.qty, 10) || 1));
@@ -72,9 +88,16 @@ export async function createReceiptForOrder(order, options = {}) {
           .trim()
           .slice(0, 40) || 'No registrada',
       phone: String(order.phone || '').slice(0, 40),
-      address: String(order.address || '').slice(0, 200)
+      address: String(order.address || '').slice(0, 200),
+      neighborhood: String(order.neighborhood || '').slice(0, 80),
+      references: String(order.references || '').slice(0, 240)
     },
     deliveryType: order.deliveryType,
+    estimatedMin: normalizeMoney(order.estimatedMin),
+    estimatedMax: normalizeMoney(order.estimatedMax),
+    scheduledFor: order.scheduledFor || null,
+    pickupCode,
+    qrUrl,
     notes: String(order.notes || '').slice(0, 500),
     items,
     subtotal: normalizeMoney(order.subtotal),
