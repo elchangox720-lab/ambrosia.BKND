@@ -455,6 +455,7 @@ router.get(
       filter.$or = [
         { receiptNumber: rx },
         { pickupCode: rx },
+        { qrUrl: rx },
         { customerName: rx },
         { phone: rx },
         { address: rx },
