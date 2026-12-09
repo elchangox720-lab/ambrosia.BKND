@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import mongoose from 'mongoose';
 import Extra from '../models/Extra.js';
+import { invalidateMenuCache } from '../services/catalog-cache.service.js';
 import { authenticate, requireAdmin } from '../middleware/auth.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { HttpError } from '../utils/httpError.js';
@@ -89,6 +90,7 @@ router.post(
   requireAdmin,
   asyncHandler(async (req, res) => {
     const extra = await Extra.create(parseExtra(req.body));
+    invalidateMenuCache();
     res.status(201).json({ extra, message: 'Extra creado correctamente' });
   })
 );
@@ -107,6 +109,7 @@ router.put(
       throw new HttpError(404, 'Extra no encontrado');
     }
 
+    invalidateMenuCache();
     res.json({ extra, message: 'Extra actualizado correctamente' });
   })
 );

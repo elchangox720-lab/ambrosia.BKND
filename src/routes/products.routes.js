@@ -8,6 +8,11 @@ import {
   hydrateProductsCustomizations,
   linkCustomizationExtras
 } from '../services/customizations.service.js';
+import {
+  invalidateMenuCache,
+  readMenuCache,
+  writeMenuCache
+} from '../services/catalog-cache.service.js';
 import { authenticate, requireAdmin } from '../middleware/auth.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { HttpError } from '../utils/httpError.js';
@@ -395,6 +400,9 @@ router.get(
   asyncHandler(async (req, res) => {
     const { category, search, featured, offer } = req.query;
     const filter = {};
+    const cacheable =
+      (!category || category === 'todos') && !search && featured !== 'true' && offer !== 'true';
+    const bypassCache = Boolean(req.query.refresh);
 
     if (category && category !== 'todos') filter.category = String(category);
     if (featured === 'true') filter.featured = true;
@@ -406,13 +414,33 @@ router.get(
       filter.$or = [{ name: rx }, { description: rx }];
     }
 
+    res.set(
+      'Cache-Control',
+      bypassCache ? 'no-store' : 'public, max-age=30, stale-while-revalidate=120'
+    );
+
+    if (cacheable && !bypassCache) {
+      const cached = readMenuCache();
+
+      if (cached) {
+        res.set('X-Menu-Cache', 'HIT');
+        return res.json(cached);
+      }
+    }
+
     const items = await Product.find(filter).sort({ featured: -1, createdAt: 1 }).lean();
     const hydrated = await hydrateProductsCustomizations(items);
-
-    res.json({
+    const payload = {
       count: hydrated.length,
       items: hydrated
-    });
+    };
+
+    if (cacheable && !bypassCache) {
+      writeMenuCache(payload);
+      res.set('X-Menu-Cache', 'MISS');
+    }
+
+    res.json(payload);
   })
 );
 
@@ -446,6 +474,7 @@ router.post(
     const slug = await buildUniqueSlug(data.name);
     const product = await Product.create({ ...data, slug });
     const hydrated = await hydrateProductCustomizations(product);
+    invalidateMenuCache();
 
     res.status(201).json({
       product: hydrated,
@@ -482,6 +511,7 @@ router.put(
       { new: true, runValidators: true }
     );
     const hydrated = await hydrateProductCustomizations(product);
+    invalidateMenuCache();
 
     res.json({
       product: hydrated,
@@ -502,6 +532,7 @@ router.delete(
       throw new HttpError(404, 'Producto no encontrado');
     }
 
+    invalidateMenuCache();
     res.json({ message: 'Producto eliminado correctamente' });
   })
 );
