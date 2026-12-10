@@ -349,6 +349,67 @@ router.get(
   })
 );
 
+router.patch(
+  '/users/:id/role',
+  asyncHandler(async (req, res) => {
+    const role =
+      typeof req.body?.role === 'string'
+        ? req.body.role.trim().toLowerCase()
+        : '';
+
+    if (!['admin', 'customer'].includes(role)) {
+      throw new HttpError(400, 'Rol inválido');
+    }
+
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      throw new HttpError(404, 'Usuario no encontrado');
+    }
+
+    const user = await User.findById(req.params.id);
+
+    if (!user) {
+      throw new HttpError(404, 'Usuario no encontrado');
+    }
+
+    if (String(user._id) === String(req.user._id)) {
+      throw new HttpError(400, 'No puedes cambiar tu propio rol');
+    }
+
+    if (user.role === 'admin' && role === 'customer') {
+      const otherAdmins = await User.countDocuments({
+        _id: { $ne: user._id },
+        role: 'admin',
+        active: true
+      });
+
+      if (otherAdmins === 0) {
+        throw new HttpError(
+          400,
+          'Debe quedar al menos un administrador activo'
+        );
+      }
+    }
+
+    user.role = role;
+    await user.save();
+
+    res.json({
+      message:
+        role === 'admin'
+          ? 'Usuario promovido a administrador'
+          : 'Permisos de administrador retirados',
+      user: {
+        id: String(user._id),
+        name: user.name,
+        email: user.email,
+        role: user.role,
+        active: Boolean(user.active),
+        createdAt: user.createdAt
+      }
+    });
+  })
+);
+
 router.get(
   '/customers',
   asyncHandler(async (req, res) => {

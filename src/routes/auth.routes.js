@@ -1,7 +1,6 @@
 import { Router } from 'express';
 import rateLimit from 'express-rate-limit';
 import jwt from 'jsonwebtoken';
-import crypto from 'node:crypto';
 import User from '../models/User.js';
 import { authenticate } from '../middleware/auth.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
@@ -9,7 +8,6 @@ import { HttpError } from '../utils/httpError.js';
 
 const router = Router();
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const ROLES = ['admin', 'customer'];
 
 const loginLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
@@ -34,27 +32,18 @@ function signToken(user) {
     throw new HttpError(500, 'JWT_SECRET no está configurada en el servidor');
   }
 
-  return jwt.sign({ sub: String(user._id), role: user.role }, secret, {
+  return jwt.sign({ sub: String(user._id) }, secret, {
     expiresIn: process.env.JWT_EXPIRES_IN || '12h',
   });
 }
 
-function safeEqual(value, expected) {
-  const left = Buffer.from(String(value));
-  const right = Buffer.from(String(expected));
-
-  return left.length === right.length && crypto.timingSafeEqual(left, right);
-}
-
-function parseRegistration(body, { admin = false } = {}) {
+function parseRegistration(body) {
   const errors = {};
   const name = typeof body?.name === 'string' ? body.name.trim() : '';
   const email =
     typeof body?.email === 'string' ? body.email.trim().toLowerCase() : '';
   const password = typeof body?.password === 'string' ? body.password : '';
   const phone = typeof body?.phone === 'string' ? body.phone.trim() : '';
-  const adminCode =
-    typeof body?.adminCode === 'string' ? body.adminCode.trim() : '';
 
   if (!name) {
     errors.name = 'El nombre es obligatorio';
@@ -82,15 +71,11 @@ function parseRegistration(body, { admin = false } = {}) {
     errors.phone = 'El teléfono no puede superar los 40 caracteres';
   }
 
-  if (admin && !adminCode) {
-    errors.adminCode = 'El código de administrador es obligatorio';
-  }
-
   if (Object.keys(errors).length > 0) {
     throw new HttpError(400, 'Revisa los datos ingresados', errors);
   }
 
-  return { name, email, password, phone, adminCode };
+  return { name, email, password, phone };
 }
 
 async function ensureEmailAvailable(email) {
@@ -123,40 +108,6 @@ router.post(
 );
 
 router.post(
-  '/register-admin',
-  registerLimiter,
-  asyncHandler(async (req, res) => {
-    const expectedCode = process.env.ADMIN_REGISTER_CODE?.trim();
-
-    if (!expectedCode) {
-      throw new HttpError(
-        503,
-        'El registro de administradores no está habilitado en el servidor'
-      );
-    }
-
-    const data = parseRegistration(req.body, { admin: true });
-
-    if (!safeEqual(data.adminCode, expectedCode)) {
-      throw new HttpError(403, 'Código de administrador inválido');
-    }
-
-    await ensureEmailAvailable(data.email);
-
-    const user = await User.create({
-      name: data.name,
-      email: data.email,
-      password: data.password,
-      phone: data.phone,
-      role: 'admin',
-      active: true,
-    });
-
-    res.status(201).json({ token: signToken(user), user });
-  })
-);
-
-router.post(
   '/login',
   loginLimiter,
   asyncHandler(async (req, res) => {
@@ -166,17 +117,9 @@ router.post(
         : '';
     const password =
       typeof req.body?.password === 'string' ? req.body.password : '';
-    const requestedRole =
-      typeof req.body?.role === 'string'
-        ? req.body.role.trim().toLowerCase()
-        : '';
 
     if (!email || !password) {
       throw new HttpError(400, 'Ingresa tu correo y contraseña');
-    }
-
-    if (requestedRole && !ROLES.includes(requestedRole)) {
-      throw new HttpError(400, 'Tipo de cuenta inválido');
     }
 
     const user = await User.findOne({ email }).select('+password');
@@ -189,15 +132,6 @@ router.post(
 
     if (!validPassword) {
       throw new HttpError(401, 'Correo o contraseña incorrectos');
-    }
-
-    if (requestedRole && user.role !== requestedRole) {
-      throw new HttpError(
-        403,
-        requestedRole === 'admin'
-          ? 'Esta cuenta no tiene permisos de administrador'
-          : 'Esta cuenta es de administrador. Usa el acceso al panel.'
-      );
     }
 
     res.json({ token: signToken(user), user });
