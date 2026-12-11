@@ -80,6 +80,30 @@ export async function getActiveZones() {
   return DeliveryZone.find({ active: true }).sort({ sortOrder: 1, name: 1 }).lean();
 }
 
+export function getOtherCoverage(zones = []) {
+  const list = Array.isArray(zones) ? zones : [];
+  const maxFee = list.reduce(
+    (max, zone) => Math.max(max, Number(zone?.fee) || 0),
+    0
+  );
+  const minMinutes = list.reduce(
+    (max, zone) => Math.max(max, Number(zone?.minMinutes) || 0),
+    0
+  );
+  const maxMinutes = list.reduce(
+    (max, zone) => Math.max(max, Number(zone?.maxMinutes) || 0),
+    0
+  );
+
+  return {
+    id: 'other',
+    name: 'Otro barrio',
+    fee: maxFee || 5000,
+    minMinutes: minMinutes || 15,
+    maxMinutes: Math.max(maxMinutes || 30, minMinutes || 15)
+  };
+}
+
 function zonedParts(date, timeZone) {
   const formatter = new Intl.DateTimeFormat('en-CA', {
     timeZone,
@@ -337,6 +361,7 @@ function estimatedRange(settings, zone, deliveryType, scheduled) {
 export async function buildDeliveryQuote({
   deliveryType,
   zoneId,
+  neighborhood = '',
   subtotal,
   scheduledFor,
   now = new Date()
@@ -383,22 +408,35 @@ export async function buildDeliveryQuote({
   }
 
   let zone = null;
+  let requestedNeighborhood = '';
 
   if (deliveryType === 'domicilio') {
-    if (!zoneId || !mongoose.isValidObjectId(zoneId)) {
-      throw new HttpError(422, 'Selecciona un barrio de cobertura', {
-        code: 'out_of_coverage',
-        zoneId: 'Selecciona un barrio de cobertura'
-      });
+    requestedNeighborhood = sanitizeText(neighborhood, 60);
+
+    if (zoneId && mongoose.isValidObjectId(zoneId)) {
+      zone = await DeliveryZone.findOne({ _id: zoneId, active: true }).lean();
     }
 
-    zone = await DeliveryZone.findOne({ _id: zoneId, active: true }).lean();
-
     if (!zone) {
-      throw new HttpError(422, 'El barrio seleccionado no está cubierto', {
-        code: 'out_of_coverage',
-        zoneId: 'El barrio seleccionado no está cubierto'
-      });
+      if (requestedNeighborhood.length < 2) {
+        throw new HttpError(422, 'Escribe tu barrio para continuar', {
+          code: 'out_of_coverage',
+          neighborhood: 'Escribe tu barrio para continuar'
+        });
+      }
+
+      const activeZones = await DeliveryZone.find({ active: true })
+        .select('fee minMinutes maxMinutes')
+        .lean();
+      const other = getOtherCoverage(activeZones);
+
+      zone = {
+        _id: null,
+        name: requestedNeighborhood,
+        fee: other.fee,
+        minMinutes: other.minMinutes,
+        maxMinutes: other.maxMinutes
+      };
     }
   }
 
@@ -413,7 +451,7 @@ export async function buildDeliveryQuote({
     deliveryType,
     zone: zone
       ? {
-          id: String(zone._id),
+          id: zone._id ? String(zone._id) : null,
           name: zone.name,
           fee: Number(zone.fee) || 0,
           minMinutes: Number(zone.minMinutes) || 0,

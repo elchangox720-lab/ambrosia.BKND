@@ -22,7 +22,12 @@ function readBearerToken(req) {
 async function findUserFromToken(token) {
   const payload = jwt.verify(token, getJwtSecret());
 
-  if (!payload || typeof payload !== 'object' || !payload.sub) {
+  if (
+    !payload ||
+    typeof payload !== 'object' ||
+    !payload.sub ||
+    payload.type === 'refresh'
+  ) {
     return null;
   }
 

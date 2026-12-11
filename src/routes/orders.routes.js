@@ -155,6 +155,7 @@ router.post(
     const quote = await buildDeliveryQuote({
       deliveryType,
       zoneId: body.zoneId,
+      neighborhood: body.neighborhood,
       subtotal,
       scheduledFor: body.scheduledFor
     });

@@ -46,6 +46,8 @@ services:
         sync: false
       - key: JWT_EXPIRES_IN
         value: 12h
+      - key: JWT_REFRESH_EXPIRES_IN
+        value: 365d
       - key: ADMIN_NAME
         value: Administrador
       - key: ADMIN_EMAIL

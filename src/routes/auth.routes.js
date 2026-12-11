@@ -25,16 +25,38 @@ const registerLimiter = rateLimit({
   message: { error: 'Demasiados registros. Espera un momento.' },
 });
 
-function signToken(user) {
+function jwtSecret() {
   const secret = process.env.JWT_SECRET;
 
   if (!secret) {
     throw new HttpError(500, 'JWT_SECRET no está configurada en el servidor');
   }
 
-  return jwt.sign({ sub: String(user._id) }, secret, {
+  return secret;
+}
+
+function refreshSecret() {
+  return process.env.JWT_REFRESH_SECRET || jwtSecret();
+}
+
+function signAccessToken(user) {
+  return jwt.sign({ sub: String(user._id), type: 'access' }, jwtSecret(), {
     expiresIn: process.env.JWT_EXPIRES_IN || '12h',
   });
+}
+
+function signRefreshToken(user) {
+  return jwt.sign({ sub: String(user._id), type: 'refresh' }, refreshSecret(), {
+    expiresIn: process.env.JWT_REFRESH_EXPIRES_IN || '365d',
+  });
+}
+
+function sessionPayload(user) {
+  return {
+    token: signAccessToken(user),
+    refreshToken: signRefreshToken(user),
+    user,
+  };
 }
 
 function parseRegistration(body) {
@@ -103,7 +125,7 @@ router.post(
       active: true,
     });
 
-    res.status(201).json({ token: signToken(user), user });
+    res.status(201).json(sessionPayload(user));
   })
 );
 
@@ -134,7 +156,44 @@ router.post(
       throw new HttpError(401, 'Correo o contraseña incorrectos');
     }
 
-    res.json({ token: signToken(user), user });
+    res.json(sessionPayload(user));
+  })
+);
+
+router.post(
+  '/refresh',
+  asyncHandler(async (req, res) => {
+    const refreshToken =
+      typeof req.body?.refreshToken === 'string' ? req.body.refreshToken : '';
+
+    if (!refreshToken) {
+      throw new HttpError(401, 'Tu sesión expiró. Inicia sesión de nuevo.');
+    }
+
+    let payload;
+
+    try {
+      payload = jwt.verify(refreshToken, refreshSecret());
+    } catch {
+      throw new HttpError(401, 'Tu sesión expiró. Inicia sesión de nuevo.');
+    }
+
+    if (
+      !payload ||
+      typeof payload !== 'object' ||
+      payload.type !== 'refresh' ||
+      !payload.sub
+    ) {
+      throw new HttpError(401, 'Tu sesión expiró. Inicia sesión de nuevo.');
+    }
+
+    const user = await User.findById(payload.sub);
+
+    if (!user || !user.active) {
+      throw new HttpError(401, 'Tu sesión expiró. Inicia sesión de nuevo.');
+    }
+
+    res.json(sessionPayload(user));
   })
 );
 
@@ -142,7 +201,10 @@ router.get(
   '/me',
   authenticate,
   asyncHandler(async (req, res) => {
-    res.json({ user: req.user });
+    res.json({
+      user: req.user,
+      refreshToken: signRefreshToken(req.user),
+    });
   })
 );
 

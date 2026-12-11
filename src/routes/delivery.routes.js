@@ -6,6 +6,7 @@ import RestaurantSettings from '../models/RestaurantSettings.js';
 import { authenticate, requireAdmin } from '../middleware/auth.js';
 import {
   getActiveZones,
+  getOtherCoverage,
   getServiceStatus,
   getSettings,
   normalizeZoneName
@@ -253,6 +254,7 @@ router.get(
         minMinutes: zone.minMinutes,
         maxMinutes: zone.maxMinutes
       })),
+      otherZone: getOtherCoverage(zones),
       service: getServiceStatus(settings),
       restaurant: restaurantSnapshot()
     });
