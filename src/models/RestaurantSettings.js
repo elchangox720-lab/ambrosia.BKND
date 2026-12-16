@@ -35,9 +35,6 @@ const restaurantSettingsSchema = new mongoose.Schema(
       enum: ['barrio', 'distance'],
       default: 'barrio'
     },
-    minOrderDelivery: { type: Number, default: 25000, min: 0 },
-    minOrderPickup: { type: Number, default: 15000, min: 0 },
-    freeDeliveryFrom: { type: Number, default: 60000, min: 0 },
     prepMinMinutes: { type: Number, default: 20, min: 0 },
     prepMaxMinutes: { type: Number, default: 30, min: 0 },
     extraDelayMinutes: { type: Number, default: 0, min: 0 },

@@ -68,24 +68,6 @@ function parseSettings(body, { partial = false } = {}) {
   const data = {};
   const errors = {};
 
-  if (!partial || Object.hasOwn(body, 'minOrderDelivery')) {
-    data.minOrderDelivery = parseMoney(body.minOrderDelivery, 'minOrderDelivery', errors, {
-      max: 1000000
-    });
-  }
-
-  if (!partial || Object.hasOwn(body, 'minOrderPickup')) {
-    data.minOrderPickup = parseMoney(body.minOrderPickup, 'minOrderPickup', errors, {
-      max: 1000000
-    });
-  }
-
-  if (!partial || Object.hasOwn(body, 'freeDeliveryFrom')) {
-    data.freeDeliveryFrom = parseMoney(body.freeDeliveryFrom, 'freeDeliveryFrom', errors, {
-      max: 1000000
-    });
-  }
-
   if (!partial || Object.hasOwn(body, 'prepMinMinutes')) {
     data.prepMinMinutes = parseMoney(body.prepMinMinutes, 'prepMinMinutes', errors, {
       max: 240
@@ -215,9 +197,6 @@ function parseZone(body, { partial = false } = {}) {
 function publicSettings(settings) {
   return {
     deliveryMode: settings.deliveryMode,
-    minOrderDelivery: settings.minOrderDelivery,
-    minOrderPickup: settings.minOrderPickup,
-    freeDeliveryFrom: settings.freeDeliveryFrom,
     prepMinMinutes: settings.prepMinMinutes,
     prepMaxMinutes: settings.prepMaxMinutes,
     extraDelayMinutes: settings.extraDelayMinutes,

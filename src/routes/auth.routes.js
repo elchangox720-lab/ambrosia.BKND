@@ -7,7 +7,6 @@ import { asyncHandler } from '../utils/asyncHandler.js';
 import { HttpError } from '../utils/httpError.js';
 
 const router = Router();
-const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 const loginLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
@@ -15,14 +14,6 @@ const loginLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
   message: { error: 'Demasiados intentos. Espera unos minutos.' },
-});
-
-const registerLimiter = rateLimit({
-  windowMs: 60 * 60 * 1000,
-  limit: 20,
-  standardHeaders: true,
-  legacyHeaders: false,
-  message: { error: 'Demasiados registros. Espera un momento.' },
 });
 
 function jwtSecret() {
@@ -59,76 +50,6 @@ function sessionPayload(user) {
   };
 }
 
-function parseRegistration(body) {
-  const errors = {};
-  const name = typeof body?.name === 'string' ? body.name.trim() : '';
-  const email =
-    typeof body?.email === 'string' ? body.email.trim().toLowerCase() : '';
-  const password = typeof body?.password === 'string' ? body.password : '';
-  const phone = typeof body?.phone === 'string' ? body.phone.trim() : '';
-
-  if (!name) {
-    errors.name = 'El nombre es obligatorio';
-  } else if (name.length < 2) {
-    errors.name = 'El nombre debe tener al menos 2 caracteres';
-  } else if (name.length > 80) {
-    errors.name = 'El nombre no puede superar los 80 caracteres';
-  }
-
-  if (!email) {
-    errors.email = 'El correo es obligatorio';
-  } else if (!EMAIL_PATTERN.test(email) || email.length > 120) {
-    errors.email = 'Escribe un correo válido';
-  }
-
-  if (!password) {
-    errors.password = 'La contraseña es obligatoria';
-  } else if (password.length < 8) {
-    errors.password = 'La contraseña debe tener al menos 8 caracteres';
-  } else if (password.length > 128) {
-    errors.password = 'La contraseña no puede superar los 128 caracteres';
-  }
-
-  if (phone.length > 40) {
-    errors.phone = 'El teléfono no puede superar los 40 caracteres';
-  }
-
-  if (Object.keys(errors).length > 0) {
-    throw new HttpError(400, 'Revisa los datos ingresados', errors);
-  }
-
-  return { name, email, password, phone };
-}
-
-async function ensureEmailAvailable(email) {
-  const existing = await User.findOne({ email });
-
-  if (existing) {
-    throw new HttpError(409, 'Ya existe una cuenta con este correo');
-  }
-}
-
-router.post(
-  '/register',
-  registerLimiter,
-  asyncHandler(async (req, res) => {
-    const data = parseRegistration(req.body);
-
-    await ensureEmailAvailable(data.email);
-
-    const user = await User.create({
-      name: data.name,
-      email: data.email,
-      password: data.password,
-      phone: data.phone,
-      role: 'customer',
-      active: true,
-    });
-
-    res.status(201).json(sessionPayload(user));
-  })
-);
-
 router.post(
   '/login',
   loginLimiter,
@@ -154,6 +75,10 @@ router.post(
 
     if (!validPassword) {
       throw new HttpError(401, 'Correo o contraseña incorrectos');
+    }
+
+    if (user.role !== 'admin') {
+      throw new HttpError(403, 'El acceso está disponible solo para administradores');
     }
 
     res.json(sessionPayload(user));
@@ -189,7 +114,7 @@ router.post(
 
     const user = await User.findById(payload.sub);
 
-    if (!user || !user.active) {
+    if (!user || !user.active || user.role !== 'admin') {
       throw new HttpError(401, 'Tu sesión expiró. Inicia sesión de nuevo.');
     }
 

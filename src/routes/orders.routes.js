@@ -109,13 +109,6 @@ router.post(
       });
     }
 
-    if (body.privacyAccepted !== true) {
-      return res.status(422).json({
-        error: 'Debes aceptar la política de privacidad',
-        details: { privacyAccepted: 'Acepta la política de privacidad para continuar' }
-      });
-    }
-
     if (deliveryType === 'domicilio') {
       if (address.length < 5) {
         return res.status(422).json({
@@ -156,7 +149,6 @@ router.post(
       deliveryType,
       zoneId: body.zoneId,
       neighborhood: body.neighborhood,
-      subtotal,
       scheduledFor: body.scheduledFor
     });
 
@@ -181,8 +173,6 @@ router.post(
       scheduledFor: quote.scheduledFor,
       pickupCode: '',
       qrUrl: '',
-      privacyAccepted: true,
-      privacyAcceptedAt: new Date(),
       paymentMethod,
       paymentStatus: 'PENDIENTE',
       whatsappMessage: ''
@@ -212,7 +202,6 @@ router.post(
       deliveryType: quote.deliveryType,
       neighborhood: quote.neighborhood,
       deliveryFee: quote.deliveryFee,
-      freeDeliveryApplied: quote.freeDeliveryApplied,
       estimatedMin: quote.estimatedMin,
       estimatedMax: quote.estimatedMax,
       estimatedLabel: quote.estimatedLabel,

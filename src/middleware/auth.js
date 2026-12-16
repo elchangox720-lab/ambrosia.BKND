@@ -32,7 +32,7 @@ async function findUserFromToken(token) {
   }
 
   const user = await User.findById(payload.sub);
-  return user && user.active ? user : null;
+  return user && user.active && user.role === 'admin' ? user : null;
 }
 
 export const authenticate = asyncHandler(async (req, _res, next) => {

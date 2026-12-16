@@ -58,14 +58,6 @@ export function normalizePhone(value) {
   };
 }
 
-export function formatCOP(value) {
-  return new Intl.NumberFormat('es-CO', {
-    style: 'currency',
-    currency: 'COP',
-    maximumFractionDigits: 0
-  }).format(Number(value) || 0);
-}
-
 export async function getSettings() {
   const settings = await RestaurantSettings.findOneAndUpdate(
     { key: 'main' },
@@ -362,7 +354,6 @@ export async function buildDeliveryQuote({
   deliveryType,
   zoneId,
   neighborhood = '',
-  subtotal,
   scheduledFor,
   now = new Date()
 }) {
@@ -386,25 +377,6 @@ export async function buildDeliveryQuote({
       message: service.message,
       nextOpening: service.nextOpening
     });
-  }
-
-  const minimum =
-    deliveryType === 'domicilio'
-      ? Math.max(0, Number(settings.minOrderDelivery) || 0)
-      : Math.max(0, Number(settings.minOrderPickup) || 0);
-
-  if (subtotal < minimum) {
-    const missing = minimum - subtotal;
-    throw new HttpError(
-      422,
-      `El pedido mínimo ${deliveryType === 'domicilio' ? 'a domicilio' : 'para recoger'} es ${formatCOP(minimum)}. Te faltan ${formatCOP(missing)}.`,
-      {
-        code: 'minimum',
-        minimum,
-        missing,
-        message: `Te faltan ${formatCOP(missing)} para el pedido mínimo.`
-      }
-    );
   }
 
   let zone = null;
@@ -440,11 +412,7 @@ export async function buildDeliveryQuote({
     }
   }
 
-  const freeDeliveryFrom = Math.max(0, Number(settings.freeDeliveryFrom) || 0);
-  const freeDeliveryApplied =
-    deliveryType === 'domicilio' && freeDeliveryFrom > 0 && subtotal >= freeDeliveryFrom;
-  const deliveryFee =
-    deliveryType === 'domicilio' ? (freeDeliveryApplied ? 0 : Number(zone.fee) || 0) : 0;
+  const deliveryFee = deliveryType === 'domicilio' ? Number(zone.fee) || 0 : 0;
   const estimate = estimatedRange(settings, zone, deliveryType, scheduledDate);
 
   return {
@@ -459,9 +427,6 @@ export async function buildDeliveryQuote({
         }
       : null,
     neighborhood: zone?.name || '',
-    minimum,
-    freeDeliveryFrom,
-    freeDeliveryApplied,
     deliveryFee,
     estimatedMin: estimate.min,
     estimatedMax: estimate.max,

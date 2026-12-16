@@ -119,11 +119,7 @@ export function buildOrderMessage(order) {
   lines.push('');
   lines.push(`*Subtotal:* ${formatCOP(order.subtotal)}`);
   if (order.deliveryType === 'domicilio') {
-    lines.push(
-      Number(order.deliveryFee) > 0
-        ? `*Domicilio:* ${formatCOP(order.deliveryFee)}`
-        : '*Domicilio:* Gratis'
-    );
+    lines.push(`*Domicilio:* ${formatCOP(order.deliveryFee)}`);
   }
   lines.push(`*TOTAL:* ${formatCOP(order.total)}`);
 

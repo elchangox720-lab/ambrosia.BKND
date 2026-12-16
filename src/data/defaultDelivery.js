@@ -22,9 +22,6 @@ export const defaultDeliveryZones = [
 export const defaultDeliverySettings = {
   key: 'main',
   deliveryMode: 'barrio',
-  minOrderDelivery: 25000,
-  minOrderPickup: 15000,
-  freeDeliveryFrom: 60000,
   prepMinMinutes: 20,
   prepMaxMinutes: 30,
   extraDelayMinutes: 0,

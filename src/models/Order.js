@@ -46,8 +46,6 @@ const orderSchema = new mongoose.Schema(
     scheduledFor: { type: Date, default: null },
     pickupCode: { type: String, default: '', trim: true },
     qrUrl: { type: String, default: '', trim: true },
-    privacyAccepted: { type: Boolean, default: false },
-    privacyAcceptedAt: { type: Date, default: null },
     paymentMethod: { type: String, default: 'Efectivo', trim: true },
     paymentStatus: {
       type: String,
