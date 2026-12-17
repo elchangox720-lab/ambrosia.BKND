@@ -6,6 +6,12 @@ import Receipt from '../models/Receipt.js';
 import User from '../models/User.js';
 import { authenticate, requireAdmin } from '../middleware/auth.js';
 import { invalidateMenuCache } from '../services/catalog-cache.service.js';
+import { syncReceiptPayment } from '../services/receipt.service.js';
+import {
+  buildOrderMessage,
+  isWhatsAppConfigured,
+  sendWhatsAppOrder
+} from '../services/whatsapp.service.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { HttpError } from '../utils/httpError.js';
 
@@ -102,6 +108,74 @@ function buildSeries(rows, days) {
   }
 
   return series;
+}
+
+function serializeAdminOrder(order, receiptToken = '') {
+  return {
+    _id: String(order._id),
+    receiptNumber: order.receiptNumber || '',
+    receiptToken: receiptToken || '',
+    pickupCode: order.pickupCode || '',
+    customerName: order.customerName,
+    phone: order.phone,
+    identification: order.identification || '',
+    items: (order.items || []).map((item) => ({
+      productId: item.productId || '',
+      name: item.name,
+      description: item.description || '',
+      price: Number(item.price) || 0,
+      qty: Number(item.qty) || 1,
+      notes: item.notes || '',
+      stockDeducted: Number(item.stockDeducted) || 0,
+      customizations: (item.customizations || []).map((customization) => ({
+        groupId: customization.groupId || '',
+        groupName: customization.groupName || '',
+        optionId: customization.optionId || '',
+        name: customization.name,
+        price: Number(customization.price) || 0
+      }))
+    })),
+    subtotal: Number(order.subtotal) || 0,
+    deliveryFee: Number(order.deliveryFee) || 0,
+    total: Number(order.total) || 0,
+    deliveryType: order.deliveryType,
+    neighborhood: order.neighborhood || '',
+    address: order.address || '',
+    references: order.references || '',
+    notes: order.notes || '',
+    scheduledFor: order.scheduledFor || null,
+    estimatedMin: Number(order.estimatedMin) || 0,
+    estimatedMax: Number(order.estimatedMax) || 0,
+    status: order.status || 'nuevo',
+    statusHistory: order.statusHistory || [],
+    paymentMethod: order.paymentMethod || 'Efectivo',
+    paymentStatus: order.paymentStatus || 'PENDIENTE',
+    amountReceived: Number(order.amountReceived) || 0,
+    balanceDue: Number(order.balanceDue) || 0,
+    paymentUpdatedAt: order.paymentUpdatedAt || null,
+    whatsappStatus: order.whatsappStatus || '',
+    whatsappError: order.whatsappError || '',
+    whatsappAttempts: Number(order.whatsappAttempts) || 0,
+    createdAt: order.createdAt
+  };
+}
+
+async function restoreOrderInventory(order) {
+  if (order.inventoryRestored) return false;
+
+  let restored = false;
+
+  for (const item of order.items || []) {
+    const qty = Number(item.stockDeducted) || 0;
+    if (qty <= 0) continue;
+
+    await Product.updateOne({ _id: item.productId }, { $inc: { stock: qty } });
+    item.stockDeducted = 0;
+    restored = true;
+  }
+
+  order.inventoryRestored = true;
+  return restored;
 }
 
 router.get(
@@ -263,30 +337,22 @@ router.get(
     const orders = await Order.find(match)
       .sort({ createdAt: -1 })
       .limit(120)
-      .select(
-        'receiptNumber pickupCode customerName phone items deliveryType neighborhood address status total createdAt'
-      )
       .lean();
+    const receiptIds = orders.map((order) => order.receiptId).filter(Boolean);
+    const receipts = receiptIds.length
+      ? await Receipt.find({ _id: { $in: receiptIds } })
+          .select('_id accessToken')
+          .lean()
+      : [];
+    const tokenByReceipt = new Map(
+      receipts.map((receipt) => [String(receipt._id), receipt.accessToken])
+    );
 
     res.json({
       count: orders.length,
-      orders: orders.map((order) => ({
-        _id: String(order._id),
-        receiptNumber: order.receiptNumber || '',
-        pickupCode: order.pickupCode || '',
-        customerName: order.customerName,
-        phone: order.phone,
-        items: (order.items || []).map((item) => ({
-          name: item.name,
-          qty: item.qty
-        })),
-        deliveryType: order.deliveryType,
-        neighborhood: order.neighborhood || '',
-        address: order.address || '',
-        status: order.status || 'nuevo',
-        total: order.total,
-        createdAt: order.createdAt
-      }))
+      orders: orders.map((order) =>
+        serializeAdminOrder(order, tokenByReceipt.get(String(order.receiptId)) || '')
+      )
     });
   })
 );
@@ -304,26 +370,145 @@ router.patch(
       throw new HttpError(422, 'Estado de pedido inválido');
     }
 
-    const order = await Order.findByIdAndUpdate(
-      req.params.id,
-      { status },
-      { new: true, runValidators: true }
-    )
-      .select('receiptNumber status')
-      .lean();
+    const order = await Order.findById(req.params.id);
 
     if (!order) {
       throw new HttpError(404, 'Pedido no encontrado');
+    }
+
+    if (order.status !== status) {
+      order.status = status;
+      order.statusHistory = [
+        ...(order.statusHistory || []),
+        { status, at: new Date() }
+      ];
+
+      if (status === 'cancelado') {
+        await restoreOrderInventory(order);
+      }
+
+      await order.save();
     }
 
     res.json({
       order: {
         _id: String(order._id),
         receiptNumber: order.receiptNumber || '',
-        status: order.status
+        status: order.status,
+        statusHistory: order.statusHistory || [],
+        inventoryRestored: Boolean(order.inventoryRestored)
       },
       message: 'Estado del pedido actualizado'
     });
+  })
+);
+
+router.patch(
+  '/orders/:id/payment',
+  asyncHandler(async (req, res) => {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      throw new HttpError(404, 'Pedido no encontrado');
+    }
+
+    const paymentStatus = String(req.body?.paymentStatus || '').trim();
+
+    if (!['PAGADO', 'PENDIENTE', 'CANCELADO'].includes(paymentStatus)) {
+      throw new HttpError(422, 'Estado de pago inválido');
+    }
+
+    const order = await Order.findById(req.params.id);
+
+    if (!order) {
+      throw new HttpError(404, 'Pedido no encontrado');
+    }
+
+    const total = Math.max(0, Math.round(Number(order.total) || 0));
+    const hasAmount =
+      req.body?.amountReceived !== undefined && req.body?.amountReceived !== null;
+    const requestedAmount = Math.max(
+      0,
+      Math.min(total, Math.round(Number(req.body?.amountReceived) || 0))
+    );
+    let amountReceived = 0;
+
+    if (paymentStatus === 'PAGADO') {
+      amountReceived = hasAmount ? requestedAmount : total;
+    } else if (paymentStatus === 'CANCELADO') {
+      amountReceived = 0;
+    } else {
+      amountReceived = hasAmount
+        ? requestedAmount
+        : Math.max(0, Math.min(total, Number(order.amountReceived) || 0));
+    }
+
+    const balanceDue = paymentStatus === 'CANCELADO' ? 0 : Math.max(0, total - amountReceived);
+
+    order.paymentStatus = paymentStatus;
+    order.amountReceived = amountReceived;
+    order.balanceDue = balanceDue;
+    order.paymentUpdatedAt = new Date();
+    await order.save();
+
+    await syncReceiptPayment(order._id, {
+      method: order.paymentMethod,
+      status: paymentStatus,
+      amountReceived,
+      balanceDue
+    });
+
+    res.json({
+      message: 'Estado de pago actualizado',
+      payment: {
+        paymentStatus,
+        amountReceived,
+        balanceDue,
+        paymentUpdatedAt: order.paymentUpdatedAt
+      }
+    });
+  })
+);
+
+router.post(
+  '/orders/:id/whatsapp',
+  asyncHandler(async (req, res) => {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      throw new HttpError(404, 'Pedido no encontrado');
+    }
+
+    const order = await Order.findById(req.params.id);
+
+    if (!order) {
+      throw new HttpError(404, 'Pedido no encontrado');
+    }
+
+    if (!isWhatsAppConfigured()) {
+      throw new HttpError(503, 'El envío por WhatsApp no está configurado en el servidor');
+    }
+
+    order.whatsappMessage = buildOrderMessage(order);
+    order.whatsappAttempts = (Number(order.whatsappAttempts) || 0) + 1;
+
+    try {
+      const sent = await sendWhatsAppOrder(order);
+      order.whatsappStatus = 'sent';
+      order.whatsappMode = sent.mode || 'text';
+      order.whatsappMessageId = sent.id || '';
+      order.whatsappSentAt = new Date();
+      order.whatsappError = '';
+      await order.save();
+
+      res.json({
+        message: 'Pedido reenviado por WhatsApp',
+        whatsappStatus: order.whatsappStatus,
+        whatsappAttempts: order.whatsappAttempts
+      });
+    } catch (error) {
+      order.whatsappStatus = 'failed';
+      order.whatsappMode = 'failed';
+      order.whatsappError = String(error?.message || 'Error enviando WhatsApp').slice(0, 500);
+      await order.save();
+      throw new HttpError(502, 'No se pudo reenviar el pedido por WhatsApp');
+    }
   })
 );
 

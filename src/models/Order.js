@@ -19,7 +19,16 @@ const orderItemSchema = new mongoose.Schema(
     price: { type: Number, required: true, min: 0 },
     qty: { type: Number, required: true, min: 1 },
     notes: { type: String, default: '', trim: true },
-    customizations: { type: [itemCustomizationSchema], default: [] }
+    customizations: { type: [itemCustomizationSchema], default: [] },
+    stockDeducted: { type: Number, default: 0, min: 0 }
+  },
+  { _id: false }
+);
+
+const orderStatusHistorySchema = new mongoose.Schema(
+  {
+    status: { type: String, required: true, trim: true },
+    at: { type: Date, default: Date.now }
   },
   { _id: false }
 );
@@ -52,12 +61,30 @@ const orderSchema = new mongoose.Schema(
       enum: ['PAGADO', 'PENDIENTE', 'CANCELADO'],
       default: 'PENDIENTE'
     },
+    amountReceived: { type: Number, default: 0, min: 0 },
+    balanceDue: { type: Number, default: 0, min: 0 },
+    paymentUpdatedAt: { type: Date, default: null },
     receiptId: { type: mongoose.Schema.Types.ObjectId, ref: 'Receipt', default: null },
     receiptNumber: { type: String, default: '', trim: true },
     status: { type: String, default: 'nuevo' },
-    whatsappMessage: { type: String, default: '' }
+    statusHistory: { type: [orderStatusHistorySchema], default: [] },
+    whatsappMessage: { type: String, default: '' },
+    whatsappStatus: {
+      type: String,
+      enum: ['pending', 'sent', 'failed', 'redirect', 'not_configured'],
+      default: 'pending'
+    },
+    whatsappMode: { type: String, default: '' },
+    whatsappMessageId: { type: String, default: '' },
+    whatsappError: { type: String, default: '' },
+    whatsappSentAt: { type: Date, default: null },
+    whatsappAttempts: { type: Number, default: 0, min: 0 },
+    clientOrderId: { type: String, trim: true },
+    inventoryRestored: { type: Boolean, default: false }
   },
   { timestamps: true }
 );
+
+orderSchema.index({ clientOrderId: 1 }, { unique: true, sparse: true });
 
 export default mongoose.model('Order', orderSchema);

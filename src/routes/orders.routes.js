@@ -15,7 +15,6 @@ import {
 } from '../services/delivery.service.js';
 import { createReceiptForOrder } from '../services/receipt.service.js';
 import {
-  WhatsAppError,
   buildOrderMessage,
   isWhatsAppConfigured,
   sendWhatsAppOrder
@@ -28,6 +27,68 @@ const router = Router();
 const PAYMENT_METHODS = ['Efectivo', 'Nequi', 'Daviplata', 'Transferencia', 'Tarjeta'];
 const RATE_LIMIT_WINDOW_MS = 10 * 60 * 1000;
 const RATE_LIMIT_MAX_ORDERS = 3;
+const CLIENT_ORDER_ID_PATTERN = /^[A-Za-z0-9_-]{8,80}$/;
+
+function normalizeClientOrderId(value) {
+  const id = String(value || '').trim();
+  return CLIENT_ORDER_ID_PATTERN.test(id) ? id : '';
+}
+
+function publicDeliveryForOrder(order) {
+  return {
+    deliveryType: order.deliveryType,
+    neighborhood: order.neighborhood || '',
+    deliveryFee: Number(order.deliveryFee) || 0,
+    estimatedMin: Number(order.estimatedMin) || 0,
+    estimatedMax: Number(order.estimatedMax) || 0,
+    estimatedLabel:
+      Number(order.estimatedMin) || Number(order.estimatedMax)
+        ? `${Number(order.estimatedMin) || 0}-${Number(order.estimatedMax) || 0} min`
+        : '',
+    scheduledFor: order.scheduledFor || null,
+    pickupCode: order.pickupCode || '',
+    qrUrl: order.qrUrl || ''
+  };
+}
+
+async function existingOrderResponse(clientOrderId) {
+  if (!clientOrderId) return null;
+
+  const existing = await Order.findOne({ clientOrderId });
+
+  if (!existing) return null;
+
+  const receipt = existing.receiptId
+    ? await Receipt.findById(existing.receiptId)
+    : await Receipt.findOne({ orderId: existing._id });
+  const whatsappMessage = existing.whatsappMessage || buildOrderMessage(existing);
+
+  return {
+    ok: true,
+    duplicate: true,
+    id: existing._id,
+    subtotal: existing.subtotal,
+    deliveryFee: existing.deliveryFee,
+    total: existing.total,
+    delivery: publicDeliveryForOrder(existing),
+    whatsappSent: existing.whatsappStatus === 'sent',
+    whatsappMessageId: existing.whatsappMessageId || undefined,
+    whatsappMode: existing.whatsappMode || (existing.whatsappStatus === 'sent' ? 'text' : 'failed'),
+    whatsappMessage,
+    receipt: receipt ? receipt.toJSON() : null
+  };
+}
+
+async function deductInventoryForOrder(order) {
+  for (const item of order.items || []) {
+    const qty = Math.max(1, Math.min(99, parseInt(item.qty, 10) || 1));
+    const result = await Product.updateOne(
+      { _id: item.productId, stockEnabled: true, stock: { $gte: qty } },
+      { $inc: { stock: -qty } }
+    );
+    item.stockDeducted = result.modifiedCount > 0 ? qty : 0;
+  }
+}
 
 async function findProduct(productId) {
   if (!productId) return null;
@@ -125,6 +186,15 @@ router.post(
       }
     }
 
+    const clientOrderId = normalizeClientOrderId(body.clientOrderId);
+
+    if (clientOrderId) {
+      const existing = await existingOrderResponse(clientOrderId);
+      if (existing) {
+        return res.status(200).json(existing);
+      }
+    }
+
     const recentOrders = await Order.countDocuments({
       phoneNormalized: phoneResult.local,
       createdAt: { $gte: new Date(Date.now() - RATE_LIMIT_WINDOW_MS) }
@@ -152,7 +222,7 @@ router.post(
       scheduledFor: body.scheduledFor
     });
 
-    const order = await Order.create({
+    const orderData = {
       customerId: req.user?._id || null,
       customerName,
       identification,
@@ -175,8 +245,33 @@ router.post(
       qrUrl: '',
       paymentMethod,
       paymentStatus: 'PENDIENTE',
-      whatsappMessage: ''
-    });
+      amountReceived: 0,
+      balanceDue: subtotal + quote.deliveryFee,
+      status: 'nuevo',
+      statusHistory: [{ status: 'nuevo', at: new Date() }],
+      whatsappMessage: '',
+      whatsappStatus: 'pending',
+      clientOrderId: clientOrderId || undefined
+    };
+    let order;
+
+    try {
+      order = await Order.create(orderData);
+    } catch (error) {
+      if (clientOrderId && error?.code === 11000) {
+        let existing = null;
+
+        for (let attempt = 0; attempt < 12 && !existing?.receipt; attempt += 1) {
+          existing = await existingOrderResponse(clientOrderId);
+          if (existing?.receipt) break;
+          await new Promise((resolve) => setTimeout(resolve, 150));
+        }
+
+        if (existing) return res.status(200).json(existing);
+      }
+
+      throw error;
+    }
 
     let receipt;
 
@@ -195,6 +290,7 @@ router.post(
     order.receiptNumber = receipt.number;
     order.pickupCode = receipt.pickupCode || '';
     order.qrUrl = receipt.qrUrl || '';
+    await deductInventoryForOrder(order);
     order.whatsappMessage = buildOrderMessage(order);
     await order.save();
 
@@ -210,51 +306,56 @@ router.post(
       qrUrl: order.qrUrl
     };
 
+    const baseResponse = {
+      ok: true,
+      id: order._id,
+      subtotal,
+      deliveryFee: quote.deliveryFee,
+      total: order.total,
+      delivery: publicDelivery,
+      receipt: receipt.toJSON()
+    };
+
     if (!isWhatsAppConfigured()) {
+      order.whatsappStatus = 'not_configured';
+      order.whatsappMode = 'failed';
+      await order.save();
       return res.status(201).json({
-        ok: true,
-        id: order._id,
-        subtotal,
-        deliveryFee: quote.deliveryFee,
-        total: order.total,
-        delivery: publicDelivery,
+        ...baseResponse,
         whatsappSent: false,
-        whatsappMode: 'redirect',
-        whatsappMessage: order.whatsappMessage,
-        receipt: receipt.toJSON()
+        whatsappMode: 'failed',
+        whatsappMessage: order.whatsappMessage
       });
     }
 
     try {
       const sent = await sendWhatsAppOrder(order);
-      res.status(201).json({
-        ok: true,
-        id: order._id,
-        subtotal,
-        deliveryFee: quote.deliveryFee,
-        total: order.total,
-        delivery: publicDelivery,
+      order.whatsappStatus = 'sent';
+      order.whatsappMode = sent.mode || 'text';
+      order.whatsappMessageId = sent.id || '';
+      order.whatsappSentAt = new Date();
+      order.whatsappError = '';
+      order.whatsappAttempts = (Number(order.whatsappAttempts) || 0) + 1;
+      await order.save();
+      return res.status(201).json({
+        ...baseResponse,
         whatsappSent: true,
         whatsappMessageId: sent.id,
-        whatsappMode: sent.mode,
-        receipt: receipt.toJSON()
+        whatsappMode: sent.mode
       });
     } catch (error) {
-      await Receipt.findByIdAndDelete(receipt._id);
-      await Order.findByIdAndDelete(order._id);
-
-      if (error instanceof WhatsAppError) {
-        const status = error.code === 'not_configured' ? 503 : 502;
-        const message =
-          status === 503
-            ? 'El envío por WhatsApp no está configurado en el servidor'
-            : 'No se pudo enviar el pedido a WhatsApp. Intenta de nuevo.';
-
-        console.error(`Pedido no enviado por WhatsApp: ${error.message}`);
-        return res.status(status).json({ error: message });
-      }
-
-      throw error;
+      order.whatsappStatus = 'failed';
+      order.whatsappMode = 'failed';
+      order.whatsappError = String(error?.message || 'Error enviando WhatsApp').slice(0, 500);
+      order.whatsappAttempts = (Number(order.whatsappAttempts) || 0) + 1;
+      await order.save();
+      console.error(`Pedido guardado, pero no enviado por WhatsApp: ${error?.message || error}`);
+      return res.status(201).json({
+        ...baseResponse,
+        whatsappSent: false,
+        whatsappMode: 'failed',
+        whatsappMessage: order.whatsappMessage
+      });
     }
   })
 );

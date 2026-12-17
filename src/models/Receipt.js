@@ -113,7 +113,7 @@ const receiptSchema = new mongoose.Schema(
     deliveryFee: { type: Number, default: 0, min: 0, immutable: true },
     additionalFees: { type: Number, default: 0, min: 0, immutable: true },
     total: { type: Number, required: true, min: 0, immutable: true },
-    payment: { type: paymentSchema, required: true, immutable: true },
+    payment: { type: paymentSchema, required: true },
     issuedAt: { type: Date, required: true, immutable: true }
   },
   {
@@ -122,11 +122,5 @@ const receiptSchema = new mongoose.Schema(
     strict: 'throw'
   }
 );
-
-receiptSchema.pre('save', function preventReceiptChanges() {
-  if (!this.isNew) {
-    throw new Error('Los recibos emitidos no se pueden modificar');
-  }
-});
 
 export default mongoose.model('Receipt', receiptSchema);

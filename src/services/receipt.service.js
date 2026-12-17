@@ -114,3 +114,22 @@ export async function createReceiptForOrder(order, options = {}) {
     issuedAt: new Date()
   });
 }
+
+export async function syncReceiptPayment(orderId, payment) {
+  if (!orderId) return null;
+
+  return Receipt.findOneAndUpdate(
+    { orderId },
+    {
+      $set: {
+        payment: {
+          method: String(payment?.method || 'Efectivo').slice(0, 40),
+          status: payment?.status || 'PENDIENTE',
+          amountReceived: normalizeMoney(payment?.amountReceived),
+          balanceDue: normalizeMoney(payment?.balanceDue)
+        }
+      }
+    },
+    { new: true, runValidators: true }
+  );
+}
