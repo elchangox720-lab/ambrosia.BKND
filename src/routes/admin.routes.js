@@ -504,7 +504,7 @@ router.post(
       });
     } catch (error) {
       order.whatsappStatus = 'failed';
-      order.whatsappMode = 'failed';
+      order.whatsappMode = 'redirect';
       order.whatsappError = String(error?.message || 'Error enviando WhatsApp').slice(0, 500);
       await order.save();
       throw new HttpError(502, 'No se pudo reenviar el pedido por WhatsApp');

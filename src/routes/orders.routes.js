@@ -73,7 +73,7 @@ async function existingOrderResponse(clientOrderId) {
     delivery: publicDeliveryForOrder(existing),
     whatsappSent: existing.whatsappStatus === 'sent',
     whatsappMessageId: existing.whatsappMessageId || undefined,
-    whatsappMode: existing.whatsappMode || (existing.whatsappStatus === 'sent' ? 'text' : 'failed'),
+    whatsappMode: existing.whatsappMode || 'redirect',
     whatsappMessage,
     receipt: receipt ? receipt.toJSON() : null
   };
@@ -318,12 +318,12 @@ router.post(
 
     if (!isWhatsAppConfigured()) {
       order.whatsappStatus = 'not_configured';
-      order.whatsappMode = 'failed';
+      order.whatsappMode = 'redirect';
       await order.save();
       return res.status(201).json({
         ...baseResponse,
         whatsappSent: false,
-        whatsappMode: 'failed',
+        whatsappMode: 'redirect',
         whatsappMessage: order.whatsappMessage
       });
     }
@@ -345,7 +345,7 @@ router.post(
       });
     } catch (error) {
       order.whatsappStatus = 'failed';
-      order.whatsappMode = 'failed';
+      order.whatsappMode = 'redirect';
       order.whatsappError = String(error?.message || 'Error enviando WhatsApp').slice(0, 500);
       order.whatsappAttempts = (Number(order.whatsappAttempts) || 0) + 1;
       await order.save();
@@ -353,8 +353,9 @@ router.post(
       return res.status(201).json({
         ...baseResponse,
         whatsappSent: false,
-        whatsappMode: 'failed',
-        whatsappMessage: order.whatsappMessage
+        whatsappMode: 'redirect',
+        whatsappMessage: order.whatsappMessage,
+        whatsappFallback: true
       });
     }
   })
