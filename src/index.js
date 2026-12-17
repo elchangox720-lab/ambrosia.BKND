@@ -13,6 +13,7 @@ import deliveryRouter from './routes/delivery.routes.js';
 import receiptsRouter from './routes/receipts.routes.js';
 import adminRouter from './routes/admin.routes.js';
 import testimonialsRouter from './routes/testimonials.routes.js';
+import setupRouter from './routes/setup.routes.js';
 import { errorHandler, notFound } from './middleware/error.js';
 
 const app = express();
@@ -57,6 +58,7 @@ app.use('/api/delivery', deliveryRouter);
 app.use('/api/receipts', receiptsRouter);
 app.use('/api/admin', adminRouter);
 app.use('/api/testimonials', testimonialsRouter);
+app.use('/api/setup', setupRouter);
 
 app.use(notFound);
 app.use(errorHandler);
